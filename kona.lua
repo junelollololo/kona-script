@@ -1,3 +1,6 @@
+-- // Executor compatibility shims
+if type(LPH_NO_VIRTUALIZE) ~= "function" then LPH_NO_VIRTUALIZE = function(f) return f end end
+
 -- // Authentication
 getgenv()['Kona'] = getgenv()['Kona'] or {}
 getgenv()['Kona']['Key'] = getgenv()['Kona']['Key'] or ""

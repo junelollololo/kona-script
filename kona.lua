@@ -104,7 +104,7 @@ shared.Kona = {
             ['enabled'] = true,
             ['mode'] = 'Hold', -- Toggle // Hold
             ['delay'] = 0.01,
-            ['require target'] = true,
+            ['require target'] = false,
             ['specific weapons'] = {
                 ['enabled'] = false,
                 ['weapons'] = {
@@ -2069,20 +2069,31 @@ local function triggerbot()
     if not triggerenabled then return end
     if holdingknife() then return end
     if tick() - lasttriggerclick < cfg['trigger bot']['delay'] then return end
-    if cfg['trigger bot']['require target'] and not currenttarget then return end
 
-    if currenttarget then
-        local char = currenttarget.Parent
-        if not char then return end
-
-        local player = players:GetPlayerFromCharacter(char)
-        if not player then return end
-
-        if playerknocked(player) then return end
-        if not cansee(currenttarget) then return end
-        if not withindistance(currenttarget, cfg['trigger bot']['distance check']) then return end
-        if cfg['trigger bot']['fov']['enabled'] and not mouseinfovconfig(cfg['trigger bot']['fov'], currenttarget) then return end
+    local target = currenttarget
+    if not target then
+        local mouseTarget = mouse.Target
+        if mouseTarget then
+            local char = mouseTarget:FindFirstAncestorOfClass("Model")
+            if char then
+                local p = players:GetPlayerFromCharacter(char)
+                if p and p ~= localplayer then
+                    target = char:FindFirstChild("HumanoidRootPart")
+                end
+            end
+        end
     end
+
+    if not target then return end
+
+    local char = target.Parent
+    if not char then return end
+    local player = players:GetPlayerFromCharacter(char)
+    if not player then return end
+    if playerknocked(player) then return end
+    if not cansee(target) then return end
+    if not withindistance(target, cfg['trigger bot']['distance check']) then return end
+    if cfg['trigger bot']['fov']['enabled'] and not mouseinfovconfig(cfg['trigger bot']['fov'], target) then return end
 
     local tool = localplayer.Character and localplayer.Character:FindFirstChildOfClass("Tool")
     if not tool then return end
@@ -2099,7 +2110,11 @@ local function triggerbot()
         if not valid then return end
     end
 
-    tool:Activate()
+    if mouse1click then
+        mouse1click()
+    else
+        tool:Activate()
+    end
     lasttriggerclick = tick()
 end
 

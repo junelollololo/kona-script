@@ -939,6 +939,21 @@ do
 
         local skinSec = createSection(modFrame, "Skin Changer", 2)
         addToggle(skinSec, "Enabled", cfg['skins']['enabled'], 1, function(v) cfg['skins']['enabled'] = v end)
+
+        local knifeSkinNames = {"None", "Golden Age Tanto", "GPO-Knife", "GPO-Knife Prestige", "Heaven", "Love Kukri", "Purple Dagger", "Blue Dagger", "Green Dagger", "Red Dagger", "Portal", "Emerald Butterfly", "Boy", "Girl", "Dragon", "Void", "Wild West", "Iced Out", "Reptile", "Emerald", "Ribbon"}
+        local gunSkinNames = {"None", "Golden Age", "Shadow", "Diamond", "Neon", "Carbon Fiber", "Dragon", "Galaxy", "Ice", "Lava", "Toxic"}
+        addDropdown(skinSec, "Knife Skin", knifeSkinNames, cfg['skins']['weapons']['[Knife]'] or "None", 2, function(v)
+            cfg['skins']['weapons']['[Knife]'] = v ~= "None" and v or ""
+        end)
+        addDropdown(skinSec, "Revolver Skin", gunSkinNames, cfg['skins']['weapons']['[Revolver]'] or "None", 3, function(v)
+            cfg['skins']['weapons']['[Revolver]'] = v ~= "None" and v or ""
+        end)
+        addDropdown(skinSec, "Shotgun Skin", gunSkinNames, cfg['skins']['weapons']['[Double-Barrel SG]'] or "None", 4, function(v)
+            cfg['skins']['weapons']['[Double-Barrel SG]'] = v ~= "None" and v or ""
+        end)
+        addDropdown(skinSec, "Tac Shotgun Skin", gunSkinNames, cfg['skins']['weapons']['[TacticalShotgun]'] or "None", 5, function(v)
+            cfg['skins']['weapons']['[TacticalShotgun]'] = v ~= "None" and v or ""
+        end)
     end
     modShow()
 
@@ -1431,15 +1446,28 @@ local function applyheadless(char)
     if not cfg['headless']['enabled'] then return end
     if not char then return end
 
-    local head = char:FindFirstChild("Head")
-    if head then
-        head.Transparency = 1
-        head.CanCollide = false
-        local face = head:FindFirstChild("face")
-        if face then
-            face.Transparency = 1
+    local function hideHead()
+        local head = char:FindFirstChild("Head")
+        if head then
+            head.Transparency = 1
+            head.CanCollide = false
+            local face = head:FindFirstChild("face") or head:FindFirstChildWhichIsA("Decal")
+            if face then
+                face.Transparency = 1
+            end
+            head.ChildAdded:Connect(function(child)
+                if not cfg['headless']['enabled'] then return end
+                if child:IsA("Decal") or child.Name == "face" then
+                    task.wait()
+                    child.Transparency = 1
+                end
+            end)
         end
     end
+
+    hideHead()
+    task.delay(0.5, hideHead)
+    task.delay(1, hideHead)
 
     if cfg['headless']['remove face accessories'] then
         for _, accessory in ipairs(char:GetChildren()) do
@@ -2139,7 +2167,11 @@ local function touchingwall()
     if not hrp then return false end
 
     local params = RaycastParams.new()
-    params.FilterDescendantsInstances = {char}
+    local exclude = {char}
+    for _, p in pairs(players:GetPlayers()) do
+        if p.Character then table.insert(exclude, p.Character) end
+    end
+    params.FilterDescendantsInstances = exclude
     params.FilterType = Enum.RaycastFilterType.Exclude
 
     local dirs = {
@@ -2660,6 +2692,7 @@ runservice.RenderStepped:Connect(LPH_NO_VIRTUALIZE(function(dt)
     if superjumpenabled and cfg['super jump']['enabled'] then
         local hum = localplayer.Character and localplayer.Character:FindFirstChild("Humanoid")
         if hum then
+            hum.UseJumpPower = true
             if hum.JumpPower ~= cfg['super jump']['jump power'] then
                 hum.JumpPower = cfg['super jump']['jump power']
             end
@@ -2679,12 +2712,12 @@ runservice.RenderStepped:Connect(LPH_NO_VIRTUALIZE(function(dt)
                 local hrp = player.Character:FindFirstChild("HumanoidRootPart")
                 if hrp then
                     hrp.Size = Vector3.new(cfg['hitbox expander']['size'], cfg['hitbox expander']['size'], cfg['hitbox expander']['size'])
+                    hrp.CanCollide = false
 
                     if cfg['hitbox expander']['Visualize'] then
                         hrp.Transparency = 0.7
                         hrp.BrickColor = BrickColor.new("Really blue")
                         hrp.Material = "Neon"
-                        hrp.CanCollide = false
                     else
                         hrp.Transparency = 1
                     end

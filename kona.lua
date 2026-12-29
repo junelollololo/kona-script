@@ -42,7 +42,7 @@ shared.Kona = {
             ['use prediction'] = true,
             ['prediction'] = {
                 ['x'] = 0.133,
-                ['y'] = 0.133,
+                ['y'] = 0,
                 ['z'] = 0.133,
             },
 
@@ -76,7 +76,7 @@ shared.Kona = {
             ['use prediction'] = true,
             ['prediction'] = {
                 ['x'] = 0.133,
-                ['y'] = 0.133,
+                ['y'] = 0,
                 ['z'] = 0.133,
             },
 
@@ -1845,17 +1845,20 @@ local function predictedpos(part, config)
     local vel = part.AssemblyLinearVelocity
     local prediction = config['prediction']
 
-    local predval
+    local px, py, pz
     if type(prediction) == "table" then
-        predval = prediction['x'] or prediction['y'] or prediction['z'] or 0.133
+        px = prediction['x'] or 0.133
+        py = prediction['y'] or 0
+        pz = prediction['z'] or 0.133
     else
-        predval = (prediction == 0) and 0.133 or prediction
+        local v = (prediction == 0) and 0.133 or prediction
+        px, py, pz = v, 0, v
     end
 
     return part.Position + Vector3.new(
-        vel.X * predval,
-        vel.Y * predval,
-        vel.Z * predval
+        vel.X * px,
+        vel.Y * py,
+        vel.Z * pz
     )
 end
 

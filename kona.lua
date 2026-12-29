@@ -154,7 +154,7 @@ shared.Kona = {
 
         ['super jump'] = {
             ['enabled'] = false,
-            ['jump power'] = 100,
+            ['jump power'] = 200,
         },
 
         ['speed modifications'] = {
@@ -912,7 +912,7 @@ do
     do
         local jumpSec = createSection(movFrame, "Super Jump", 1)
         addToggle(jumpSec, "Enabled", cfg['super jump']['enabled'], 1, function(v) cfg['super jump']['enabled'] = v end)
-        addSlider(jumpSec, "Jump Power", 50, 300, cfg['super jump']['jump power'], 2, function(v) cfg['super jump']['jump power'] = v end)
+        addSlider(jumpSec, "Jump Power", 50, 500, cfg['super jump']['jump power'], 2, function(v) cfg['super jump']['jump power'] = v end)
         addKeybind(jumpSec, "Toggle", cfg['binds']['super jump'], 3, function(v) cfg['binds']['super jump'] = v end)
 
         local speedSec = createSection(movFrame, "Speed", 2)
@@ -1456,26 +1456,35 @@ local function applyheadless(char)
 
     local function hideHead()
         local head = char:FindFirstChild("Head")
-        if head then
-            head.Transparency = 1
-            head.CanCollide = false
-            local face = head:FindFirstChild("face") or head:FindFirstChildWhichIsA("Decal")
-            if face then
-                face.Transparency = 1
-            end
-            head.ChildAdded:Connect(function(child)
-                if not cfg['headless']['enabled'] then return end
-                if child:IsA("Decal") or child.Name == "face" then
-                    task.wait()
-                    child.Transparency = 1
-                end
-            end)
+        if not head then return end
+        head.Transparency = 1
+        head.CanCollide = false
+        if head:IsA("MeshPart") then
+            local td = head:FindFirstChildWhichIsA("TextureDecal") or head:FindFirstChildWhichIsA("SurfaceAppearance")
+            if td then td.Transparency = 1 end
         end
+        for _, desc in ipairs(head:GetDescendants()) do
+            if desc:IsA("Decal") or desc:IsA("Texture") or desc.Name == "face" then
+                desc.Transparency = 1
+            elseif desc:IsA("SpecialMesh") then
+                desc.Scale = Vector3.new(0, 0, 0)
+            end
+        end
+        head.DescendantAdded:Connect(function(child)
+            if not cfg['headless']['enabled'] then return end
+            task.wait()
+            if child:IsA("Decal") or child:IsA("Texture") or child.Name == "face" then
+                child.Transparency = 1
+            elseif child:IsA("SpecialMesh") then
+                child.Scale = Vector3.new(0, 0, 0)
+            end
+        end)
     end
 
     hideHead()
     task.delay(0.5, hideHead)
     task.delay(1, hideHead)
+    task.delay(2, hideHead)
 
     if cfg['headless']['remove face accessories'] then
         for _, accessory in ipairs(char:GetChildren()) do
@@ -2284,8 +2293,13 @@ end)
 
 local function getsilentposition()
     if not cfg['silent aimbot']['enabled'] then return nil, nil end
-    if not silentaimactive then return nil, nil end
-    if not currenttarget then return nil, nil end
+    if not silentaimactive and cfg['targeting']['mode'] ~= 'Automatic' then return nil, nil end
+    if not currenttarget then
+        if cfg['targeting']['mode'] == 'Automatic' then
+            currenttarget = findtarget(cfg['silent aimbot']['fov'], cfg['silent aimbot']['distance check'], false)
+        end
+        if not currenttarget then return nil, nil end
+    end
 
     local char = currenttarget.Parent
     if not char then return nil, nil end
@@ -2373,9 +2387,10 @@ local grm = getrawmetatable(game)
 local oldindex = grm.__index
 setreadonly(grm, false)
 
+local indexguard = false
 grm.__index = LPH_NO_VIRTUALIZE(function(self, key)
-    if konaKilled then return oldindex(self, key) end
-    if not checkcaller() and self == mouse and cfg['silent aimbot']['enabled'] then
+    if konaKilled or indexguard then return oldindex(self, key) end
+    if self == mouse and cfg['silent aimbot']['enabled'] then
         if key == "Hit" or key == "Target" then
             local lockmethod = cfg['silent aimbot']['lock method']
             if lockmethod == 'Namecall' then return oldindex(self, key) end
@@ -2384,7 +2399,9 @@ grm.__index = LPH_NO_VIRTUALIZE(function(self, key)
                 silentaimactive = true
             end
 
+            indexguard = true
             local position, targetpart = getsilentposition()
+            indexguard = false
             if position then
                 if key == "Target" and targetpart then
                     return targetpart
@@ -2400,11 +2417,8 @@ local oldrandom
 oldrandom = hookfunction(math.random, LPH_NO_VIRTUALIZE(function(...)
     if konaKilled then return oldrandom(...) end
     local args = {...}
-    if checkcaller() then
-        return oldrandom(...)
-    end
 
-    if (#args == 0) or (args[1] == -0.05 and args[2] == 0.05) or (args[1] == -0.1) or (args[1] == -0.05) then
+    if (#args == 2 or #args == 0) and ((#args == 0) or (args[1] == -0.05 and args[2] == 0.05) or (args[1] == -0.1 and args[2] == 0.1) or (args[1] == -0.05 and args[2] == 0.05)) then
         if cfg['spread modifications']['enabled'] then
             if cfg['spread modifications']['specific weapons']['enabled'] then
                 local tool = localplayer.Character and localplayer.Character:FindFirstChildOfClass("Tool")

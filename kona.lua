@@ -258,6 +258,793 @@ shared.Kona = {
     }
 
 local cfg = shared.Kona
+
+-- // UI
+do
+    local Players = game:GetService("Players")
+    local TweenService = game:GetService("TweenService")
+    local UserInputService = game:GetService("UserInputService")
+    local LP = Players.LocalPlayer
+    local PG = LP:WaitForChild("PlayerGui")
+
+    local COLORS = {
+        bg = Color3.fromRGB(21, 21, 29),
+        sidebar = Color3.fromRGB(26, 26, 36),
+        content = Color3.fromRGB(28, 28, 38),
+        section = Color3.fromRGB(32, 32, 44),
+        accent = Color3.fromRGB(244, 119, 173),
+        text = Color3.fromRGB(222, 217, 230),
+        dim = Color3.fromRGB(140, 135, 155),
+        toggle_on = Color3.fromRGB(244, 119, 173),
+        toggle_off = Color3.fromRGB(60, 58, 72),
+        tab_active = Color3.fromRGB(38, 38, 52),
+        tab_inactive = Color3.fromRGB(28, 28, 38),
+        input_bg = Color3.fromRGB(42, 40, 52),
+        slider_bg = Color3.fromRGB(50, 48, 62),
+        slider_fill = Color3.fromRGB(244, 119, 173),
+    }
+    local FONT = Font.fromEnum(Enum.Font.Gotham)
+    local FONT_BOLD = Font.fromEnum(Enum.Font.GothamBold)
+    local FONT_SEMI = Font.fromEnum(Enum.Font.GothamSemibold)
+
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "KonaUI"
+    screenGui.ResetOnSpawn = false
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.DisplayOrder = 999
+    screenGui.Parent = PG
+
+    local main = Instance.new("Frame")
+    main.Name = "Main"
+    main.Size = UDim2.new(0, 780, 0, 500)
+    main.Position = UDim2.new(0.5, -390, 0.5, -250)
+    main.BackgroundColor3 = COLORS.bg
+    main.BorderSizePixel = 0
+    main.Parent = screenGui
+    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 8)
+    main.ClipsDescendants = true
+
+    -- Dragging
+    local dragging, dragStart, startPos
+    main.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPos = main.Position
+        end
+    end)
+    main.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+
+    -- Sidebar
+    local sidebar = Instance.new("Frame")
+    sidebar.Name = "Sidebar"
+    sidebar.Size = UDim2.new(0, 180, 1, 0)
+    sidebar.BackgroundColor3 = COLORS.sidebar
+    sidebar.BorderSizePixel = 0
+    sidebar.Parent = main
+
+    local titleFrame = Instance.new("Frame")
+    titleFrame.Size = UDim2.new(1, 0, 0, 55)
+    titleFrame.BackgroundTransparency = 1
+    titleFrame.Parent = sidebar
+
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Text = "Kona"
+    titleLabel.Size = UDim2.new(1, -20, 0, 25)
+    titleLabel.Position = UDim2.new(0, 15, 0, 10)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.TextColor3 = COLORS.text
+    titleLabel.FontFace = FONT_BOLD
+    titleLabel.TextSize = 18
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = titleFrame
+
+    local subtitleLabel = Instance.new("TextLabel")
+    subtitleLabel.Text = "for Roblox"
+    subtitleLabel.Size = UDim2.new(1, -20, 0, 15)
+    subtitleLabel.Position = UDim2.new(0, 15, 0, 33)
+    subtitleLabel.BackgroundTransparency = 1
+    subtitleLabel.TextColor3 = COLORS.dim
+    subtitleLabel.FontFace = FONT
+    subtitleLabel.TextSize = 11
+    subtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    subtitleLabel.Parent = titleFrame
+
+    -- Sidebar sections
+    local sidebarScroll = Instance.new("ScrollingFrame")
+    sidebarScroll.Size = UDim2.new(1, 0, 1, -55)
+    sidebarScroll.Position = UDim2.new(0, 0, 0, 55)
+    sidebarScroll.BackgroundTransparency = 1
+    sidebarScroll.ScrollBarThickness = 0
+    sidebarScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    sidebarScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    sidebarScroll.Parent = sidebar
+    local sidebarLayout = Instance.new("UIListLayout", sidebarScroll)
+    sidebarLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    sidebarLayout.Padding = UDim.new(0, 2)
+
+    -- Content area
+    local content = Instance.new("Frame")
+    content.Name = "Content"
+    content.Size = UDim2.new(1, -180, 1, 0)
+    content.Position = UDim2.new(0, 180, 0, 0)
+    content.BackgroundColor3 = COLORS.content
+    content.BorderSizePixel = 0
+    content.Parent = main
+
+    -- Status bar at bottom of sidebar
+    local statusBar = Instance.new("Frame")
+    statusBar.Size = UDim2.new(1, 0, 0, 45)
+    statusBar.Position = UDim2.new(0, 0, 1, -45)
+    statusBar.BackgroundColor3 = Color3.fromRGB(18, 18, 25)
+    statusBar.BorderSizePixel = 0
+    statusBar.Parent = sidebar
+
+    local subLabel = Instance.new("TextLabel")
+    subLabel.Text = "Sub never expires"
+    subLabel.Size = UDim2.new(1, -15, 0, 15)
+    subLabel.Position = UDim2.new(0, 10, 0, 5)
+    subLabel.BackgroundTransparency = 1
+    subLabel.TextColor3 = Color3.fromRGB(100, 220, 100)
+    subLabel.FontFace = FONT
+    subLabel.TextSize = 11
+    subLabel.TextXAlignment = Enum.TextXAlignment.Left
+    subLabel.Parent = statusBar
+
+    local sessionLabel = Instance.new("TextLabel")
+    sessionLabel.Size = UDim2.new(1, -15, 0, 15)
+    sessionLabel.Position = UDim2.new(0, 10, 0, 22)
+    sessionLabel.BackgroundTransparency = 1
+    sessionLabel.TextColor3 = COLORS.dim
+    sessionLabel.FontFace = FONT
+    sessionLabel.TextSize = 11
+    sessionLabel.TextXAlignment = Enum.TextXAlignment.Left
+    sessionLabel.Parent = statusBar
+    local sessionStart = tick()
+    task.spawn(function()
+        while task.wait(1) do
+            local elapsed = tick() - sessionStart
+            local m = math.floor(elapsed / 60)
+            local s = math.floor(elapsed % 60)
+            sessionLabel.Text = string.format("Session duration: %d:%02d", m, s)
+        end
+    end)
+
+    -- UI Builder helpers
+    local pages = {}
+    local currentPage = nil
+    local sidebarButtons = {}
+
+    local function addSectionLabel(parent, text, order)
+        local lbl = Instance.new("TextLabel")
+        lbl.Text = string.upper(text)
+        lbl.Size = UDim2.new(1, -10, 0, 25)
+        lbl.BackgroundTransparency = 1
+        lbl.TextColor3 = COLORS.dim
+        lbl.FontFace = FONT_SEMI
+        lbl.TextSize = 10
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.LayoutOrder = order
+        local pad = Instance.new("UIPadding", lbl)
+        pad.PaddingLeft = UDim.new(0, 15)
+        lbl.Parent = parent
+        return lbl
+    end
+
+    local function addSidebarButton(parent, text, icon, order)
+        local btn = Instance.new("TextButton")
+        btn.Text = ""
+        btn.Size = UDim2.new(1, -10, 0, 36)
+        btn.BackgroundColor3 = COLORS.sidebar
+        btn.BorderSizePixel = 0
+        btn.LayoutOrder = order
+        btn.AutoButtonColor = false
+        btn.Parent = parent
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+        local pad = Instance.new("UIPadding", btn)
+        pad.PaddingLeft = UDim.new(0, 5)
+
+        local iconLbl = Instance.new("TextLabel")
+        iconLbl.Text = icon
+        iconLbl.Size = UDim2.new(0, 30, 1, 0)
+        iconLbl.Position = UDim2.new(0, 8, 0, 0)
+        iconLbl.BackgroundTransparency = 1
+        iconLbl.TextColor3 = COLORS.dim
+        iconLbl.FontFace = FONT
+        iconLbl.TextSize = 14
+        iconLbl.Parent = btn
+
+        local nameLbl = Instance.new("TextLabel")
+        nameLbl.Text = text
+        nameLbl.Size = UDim2.new(1, -50, 1, 0)
+        nameLbl.Position = UDim2.new(0, 40, 0, 0)
+        nameLbl.BackgroundTransparency = 1
+        nameLbl.TextColor3 = COLORS.text
+        nameLbl.FontFace = FONT_SEMI
+        nameLbl.TextSize = 13
+        nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+        nameLbl.Parent = btn
+
+        return btn
+    end
+
+    local function showPage(name)
+        if currentPage == name then return end
+        for n, p in pairs(pages) do
+            p.frame.Visible = (n == name)
+        end
+        for n, b in pairs(sidebarButtons) do
+            b.BackgroundColor3 = (n == name) and COLORS.tab_active or COLORS.sidebar
+        end
+        currentPage = name
+    end
+
+    local function createPage(name)
+        local page = Instance.new("Frame")
+        page.Name = name
+        page.Size = UDim2.new(1, 0, 1, 0)
+        page.BackgroundTransparency = 1
+        page.Visible = false
+        page.Parent = content
+
+        local titleLbl = Instance.new("TextLabel")
+        titleLbl.Text = name
+        titleLbl.Size = UDim2.new(1, -30, 0, 40)
+        titleLbl.Position = UDim2.new(0, 20, 0, 5)
+        titleLbl.BackgroundTransparency = 1
+        titleLbl.TextColor3 = COLORS.text
+        titleLbl.FontFace = FONT_BOLD
+        titleLbl.TextSize = 20
+        titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+        titleLbl.Parent = page
+
+        local tabBar = Instance.new("Frame")
+        tabBar.Name = "TabBar"
+        tabBar.Size = UDim2.new(1, -30, 0, 30)
+        tabBar.Position = UDim2.new(0, 15, 0, 42)
+        tabBar.BackgroundTransparency = 1
+        tabBar.Parent = page
+        local tabLayout = Instance.new("UIListLayout", tabBar)
+        tabLayout.FillDirection = Enum.FillDirection.Horizontal
+        tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        tabLayout.Padding = UDim.new(0, 5)
+
+        local tabContent = Instance.new("Frame")
+        tabContent.Name = "TabContent"
+        tabContent.Size = UDim2.new(1, -20, 1, -80)
+        tabContent.Position = UDim2.new(0, 10, 0, 76)
+        tabContent.BackgroundTransparency = 1
+        tabContent.ClipsDescendants = true
+        tabContent.Parent = page
+
+        pages[name] = {frame = page, tabBar = tabBar, tabContent = tabContent, tabs = {}, currentTab = nil}
+        return pages[name]
+    end
+
+    local function createTab(pageName, tabName, order)
+        local pg = pages[pageName]
+        local tabBtn = Instance.new("TextButton")
+        tabBtn.Text = tabName
+        tabBtn.Size = UDim2.new(0, 0, 0, 26)
+        tabBtn.AutomaticSize = Enum.AutomaticSize.X
+        tabBtn.BackgroundColor3 = COLORS.tab_inactive
+        tabBtn.BorderSizePixel = 0
+        tabBtn.TextColor3 = COLORS.dim
+        tabBtn.FontFace = FONT_SEMI
+        tabBtn.TextSize = 12
+        tabBtn.LayoutOrder = order or 0
+        tabBtn.AutoButtonColor = false
+        tabBtn.Parent = pg.tabBar
+        Instance.new("UICorner", tabBtn).CornerRadius = UDim.new(0, 5)
+        local btnPad = Instance.new("UIPadding", tabBtn)
+        btnPad.PaddingLeft = UDim.new(0, 12)
+        btnPad.PaddingRight = UDim.new(0, 12)
+
+        local tabFrame = Instance.new("ScrollingFrame")
+        tabFrame.Name = tabName
+        tabFrame.Size = UDim2.new(1, 0, 1, 0)
+        tabFrame.BackgroundTransparency = 1
+        tabFrame.ScrollBarThickness = 3
+        tabFrame.ScrollBarImageColor3 = COLORS.dim
+        tabFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+        tabFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        tabFrame.Visible = false
+        tabFrame.Parent = pg.tabContent
+        local tabLay = Instance.new("UIListLayout", tabFrame)
+        tabLay.SortOrder = Enum.SortOrder.LayoutOrder
+        tabLay.Padding = UDim.new(0, 8)
+
+        pg.tabs[tabName] = {btn = tabBtn, frame = tabFrame}
+
+        local function showTab()
+            for tn, t in pairs(pg.tabs) do
+                t.frame.Visible = (tn == tabName)
+                t.btn.BackgroundColor3 = (tn == tabName) and COLORS.tab_active or COLORS.tab_inactive
+                t.btn.TextColor3 = (tn == tabName) and COLORS.text or COLORS.dim
+            end
+            pg.currentTab = tabName
+        end
+        tabBtn.MouseButton1Click:Connect(showTab)
+        return tabFrame, showTab
+    end
+
+    local function createSection(parent, title, order)
+        local sec = Instance.new("Frame")
+        sec.Size = UDim2.new(1, -10, 0, 0)
+        sec.AutomaticSize = Enum.AutomaticSize.Y
+        sec.BackgroundColor3 = COLORS.section
+        sec.BorderSizePixel = 0
+        sec.LayoutOrder = order or 0
+        sec.Parent = parent
+        Instance.new("UICorner", sec).CornerRadius = UDim.new(0, 8)
+        local secPad = Instance.new("UIPadding", sec)
+        secPad.PaddingTop = UDim.new(0, 10)
+        secPad.PaddingBottom = UDim.new(0, 10)
+        secPad.PaddingLeft = UDim.new(0, 12)
+        secPad.PaddingRight = UDim.new(0, 12)
+        local secLay = Instance.new("UIListLayout", sec)
+        secLay.SortOrder = Enum.SortOrder.LayoutOrder
+        secLay.Padding = UDim.new(0, 6)
+
+        if title then
+            local header = Instance.new("TextLabel")
+            header.Text = title
+            header.Size = UDim2.new(1, 0, 0, 20)
+            header.BackgroundTransparency = 1
+            header.TextColor3 = COLORS.dim
+            header.FontFace = FONT_SEMI
+            header.TextSize = 12
+            header.TextXAlignment = Enum.TextXAlignment.Left
+            header.LayoutOrder = 0
+            header.Parent = sec
+        end
+        return sec
+    end
+
+    local function addToggle(parent, text, default, order, callback)
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 24)
+        row.BackgroundTransparency = 1
+        row.LayoutOrder = order or 0
+        row.Parent = parent
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Text = text
+        lbl.Size = UDim2.new(1, -40, 1, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.TextColor3 = COLORS.text
+        lbl.FontFace = FONT
+        lbl.TextSize = 13
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = row
+
+        local toggleBg = Instance.new("Frame")
+        toggleBg.Size = UDim2.new(0, 20, 0, 20)
+        toggleBg.Position = UDim2.new(1, -22, 0.5, -10)
+        toggleBg.BackgroundColor3 = default and COLORS.toggle_on or COLORS.toggle_off
+        toggleBg.BorderSizePixel = 0
+        toggleBg.Parent = row
+        Instance.new("UICorner", toggleBg).CornerRadius = UDim.new(0, 4)
+
+        local check = Instance.new("TextLabel")
+        check.Text = default and "✓" or ""
+        check.Size = UDim2.new(1, 0, 1, 0)
+        check.BackgroundTransparency = 1
+        check.TextColor3 = Color3.new(1, 1, 1)
+        check.FontFace = FONT_BOLD
+        check.TextSize = 14
+        check.Parent = toggleBg
+
+        local state = default
+        local btn = Instance.new("TextButton")
+        btn.Text = ""
+        btn.Size = UDim2.new(1, 0, 1, 0)
+        btn.BackgroundTransparency = 1
+        btn.Parent = row
+        btn.MouseButton1Click:Connect(function()
+            state = not state
+            toggleBg.BackgroundColor3 = state and COLORS.toggle_on or COLORS.toggle_off
+            check.Text = state and "✓" or ""
+            if callback then callback(state) end
+        end)
+        return function() return state end
+    end
+
+    local function addSlider(parent, text, min, max, default, order, callback)
+        local container = Instance.new("Frame")
+        container.Size = UDim2.new(1, 0, 0, 38)
+        container.BackgroundTransparency = 1
+        container.LayoutOrder = order or 0
+        container.Parent = parent
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Text = text
+        lbl.Size = UDim2.new(0.5, 0, 0, 16)
+        lbl.BackgroundTransparency = 1
+        lbl.TextColor3 = COLORS.text
+        lbl.FontFace = FONT_SEMI
+        lbl.TextSize = 13
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = container
+
+        local valLbl = Instance.new("TextLabel")
+        valLbl.Size = UDim2.new(0.5, 0, 0, 16)
+        valLbl.Position = UDim2.new(0.5, 0, 0, 0)
+        valLbl.BackgroundTransparency = 1
+        valLbl.TextColor3 = COLORS.dim
+        valLbl.FontFace = FONT
+        valLbl.TextSize = 12
+        valLbl.TextXAlignment = Enum.TextXAlignment.Right
+        valLbl.Parent = container
+
+        local track = Instance.new("Frame")
+        track.Size = UDim2.new(1, 0, 0, 6)
+        track.Position = UDim2.new(0, 0, 0, 24)
+        track.BackgroundColor3 = COLORS.slider_bg
+        track.BorderSizePixel = 0
+        track.Parent = container
+        Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+        local fill = Instance.new("Frame")
+        fill.BackgroundColor3 = COLORS.slider_fill
+        fill.BorderSizePixel = 0
+        fill.Size = UDim2.new(math.clamp((default - min) / (max - min), 0, 1), 0, 1, 0)
+        fill.Parent = track
+        Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+        local value = default
+        local function fmt(v)
+            return (v == math.floor(v)) and tostring(math.floor(v)) or string.format("%.3f", v)
+        end
+        valLbl.Text = fmt(value)
+
+        local slideDrag = false
+        local sliderBtn = Instance.new("TextButton")
+        sliderBtn.Text = ""
+        sliderBtn.Size = UDim2.new(1, 0, 0, 16)
+        sliderBtn.Position = UDim2.new(0, 0, 0, 18)
+        sliderBtn.BackgroundTransparency = 1
+        sliderBtn.Parent = container
+
+        local function update(input)
+            local pos = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+            value = min + (max - min) * pos
+            if max - min >= 10 and value == math.floor(value + 0.5) then value = math.floor(value + 0.5) end
+            fill.Size = UDim2.new(pos, 0, 1, 0)
+            valLbl.Text = fmt(value)
+            if callback then callback(value) end
+        end
+        sliderBtn.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then slideDrag = true; update(input) end
+        end)
+        sliderBtn.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then slideDrag = false end
+        end)
+        UserInputService.InputChanged:Connect(function(input)
+            if slideDrag and input.UserInputType == Enum.UserInputType.MouseMovement then update(input) end
+        end)
+    end
+
+    local function addDropdown(parent, text, options, default, order, callback)
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 24)
+        row.BackgroundTransparency = 1
+        row.LayoutOrder = order or 0
+        row.Parent = parent
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Text = text
+        lbl.Size = UDim2.new(0.55, 0, 1, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.TextColor3 = COLORS.text
+        lbl.FontFace = FONT
+        lbl.TextSize = 13
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = row
+
+        local dropBtn = Instance.new("TextButton")
+        dropBtn.Text = default or options[1]
+        dropBtn.Size = UDim2.new(0.42, 0, 0, 22)
+        dropBtn.Position = UDim2.new(0.58, 0, 0, 1)
+        dropBtn.BackgroundColor3 = COLORS.input_bg
+        dropBtn.BorderSizePixel = 0
+        dropBtn.TextColor3 = COLORS.dim
+        dropBtn.FontFace = FONT
+        dropBtn.TextSize = 12
+        dropBtn.AutoButtonColor = false
+        dropBtn.Parent = row
+        Instance.new("UICorner", dropBtn).CornerRadius = UDim.new(0, 5)
+
+        local idx = table.find(options, default) or 1
+        dropBtn.MouseButton1Click:Connect(function()
+            idx = idx % #options + 1
+            dropBtn.Text = options[idx]
+            if callback then callback(options[idx]) end
+        end)
+    end
+
+    local function addKeybind(parent, text, default, order, callback)
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 24)
+        row.BackgroundTransparency = 1
+        row.LayoutOrder = order or 0
+        row.Parent = parent
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Text = text
+        lbl.Size = UDim2.new(1, -50, 1, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.TextColor3 = COLORS.dim
+        lbl.FontFace = FONT
+        lbl.TextSize = 13
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = row
+
+        local keyBtn = Instance.new("TextButton")
+        keyBtn.Text = default
+        keyBtn.Size = UDim2.new(0, 30, 0, 22)
+        keyBtn.Position = UDim2.new(1, -32, 0, 1)
+        keyBtn.BackgroundColor3 = COLORS.input_bg
+        keyBtn.BorderSizePixel = 0
+        keyBtn.TextColor3 = COLORS.text
+        keyBtn.FontFace = FONT
+        keyBtn.TextSize = 12
+        keyBtn.AutoButtonColor = false
+        keyBtn.Parent = row
+        Instance.new("UICorner", keyBtn).CornerRadius = UDim.new(0, 4)
+
+        local listening = false
+        keyBtn.MouseButton1Click:Connect(function()
+            listening = true
+            keyBtn.Text = "..."
+        end)
+        UserInputService.InputBegan:Connect(function(input, gpe)
+            if not listening then return end
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                local name = input.KeyCode.Name
+                keyBtn.Text = name
+                listening = false
+                if callback then callback(name) end
+            end
+        end)
+    end
+
+    local function addLabel(parent, text, order)
+        local lbl = Instance.new("TextLabel")
+        lbl.Text = text
+        lbl.Size = UDim2.new(1, 0, 0, 20)
+        lbl.BackgroundTransparency = 1
+        lbl.TextColor3 = COLORS.text
+        lbl.FontFace = FONT_SEMI
+        lbl.TextSize = 13
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.LayoutOrder = order or 0
+        lbl.Parent = parent
+        return lbl
+    end
+
+    -- ==================== PAGES ====================
+
+    -- Combat
+    local combat = createPage("Combat")
+
+    -- Target Selection tab
+    local tsFrame, tsShow = createTab("Combat", "Target Selection", 1)
+    do
+        local keySec = createSection(tsFrame, "Target Keys", 1)
+        addKeybind(keySec, "Camlock", cfg['binds']['cam lock'], 1, function(v) cfg['binds']['cam lock'] = v end)
+        addKeybind(keySec, "Silent Aim", cfg['binds']['silent aim'], 2, function(v) cfg['binds']['silent aim'] = v end)
+        addKeybind(keySec, "Trigger Bot", cfg['binds']['triggerbot'], 3, function(v) cfg['binds']['triggerbot'] = v end)
+
+        local filterSec = createSection(tsFrame, "Filters", 2)
+        addToggle(filterSec, "Visible Check", cfg['settings']['visible check'], 1, function(v) cfg['settings']['visible check'] = v end)
+        addToggle(filterSec, "Knock Check", cfg['settings']['knock check'], 2, function(v) cfg['settings']['knock check'] = v end)
+        addToggle(filterSec, "Self Knock Check", cfg['settings']['self knock check'], 3, function(v) cfg['settings']['self knock check'] = v end)
+        addToggle(filterSec, "Knife Check", cfg['settings']['knife check'], 4, function(v) cfg['settings']['knife check'] = v end)
+        addDropdown(filterSec, "Targeting Mode", {"Select", "Automatic"}, cfg['targeting']['mode'], 5, function(v) cfg['targeting']['mode'] = v end)
+    end
+    tsShow()
+
+    -- Camlock tab
+    local clFrame = createTab("Combat", "Camlock", 2)
+    do
+        local sec = createSection(clFrame, "Camera Aimbot", 1)
+        addToggle(sec, "Enabled", cfg['camera aimbot']['enabled'], 1, function(v) cfg['camera aimbot']['enabled'] = v end)
+        addDropdown(sec, "Mode", {"Toggle", "Hold"}, cfg['camera aimbot']['mode'], 2, function(v) cfg['camera aimbot']['mode'] = v end)
+        addDropdown(sec, "Hitpart", {"Closest Part", "Part Name"}, cfg['camera aimbot']['hitpart'], 3, function(v) cfg['camera aimbot']['hitpart'] = v end)
+        addToggle(sec, "Use Prediction", cfg['camera aimbot']['use prediction'], 4, function(v) cfg['camera aimbot']['use prediction'] = v end)
+
+        local smoothSec = createSection(clFrame, "Smoothing", 2)
+        addSlider(smoothSec, "X", 1, 100, cfg['camera aimbot']['smoothing']['x'], 1, function(v) cfg['camera aimbot']['smoothing']['x'] = v end)
+        addSlider(smoothSec, "Y", 1, 100, cfg['camera aimbot']['smoothing']['y'], 2, function(v) cfg['camera aimbot']['smoothing']['y'] = v end)
+        addSlider(smoothSec, "Z", 1, 100, cfg['camera aimbot']['smoothing']['z'], 3, function(v) cfg['camera aimbot']['smoothing']['z'] = v end)
+
+        local predSec = createSection(clFrame, "Prediction", 3)
+        addSlider(predSec, "X", 0, 1, cfg['camera aimbot']['prediction']['x'], 1, function(v) cfg['camera aimbot']['prediction']['x'] = v end)
+        addSlider(predSec, "Y", 0, 1, cfg['camera aimbot']['prediction']['y'], 2, function(v) cfg['camera aimbot']['prediction']['y'] = v end)
+        addSlider(predSec, "Z", 0, 1, cfg['camera aimbot']['prediction']['z'], 3, function(v) cfg['camera aimbot']['prediction']['z'] = v end)
+
+        local fovSec = createSection(clFrame, "FOV", 4)
+        addToggle(fovSec, "Enabled", cfg['camera aimbot']['fov']['enabled'], 1, function(v) cfg['camera aimbot']['fov']['enabled'] = v end)
+        addToggle(fovSec, "Visible", cfg['camera aimbot']['fov']['visible'], 2, function(v) cfg['camera aimbot']['fov']['visible'] = v end)
+        addDropdown(fovSec, "Mode", {"3D", "2D"}, cfg['camera aimbot']['fov']['mode'], 3, function(v) cfg['camera aimbot']['fov']['mode'] = v end)
+        addSlider(fovSec, "Size", 1, 50, cfg['camera aimbot']['fov']['size']['x'], 4, function(v)
+            cfg['camera aimbot']['fov']['size']['x'] = v
+            cfg['camera aimbot']['fov']['size']['y'] = v
+            cfg['camera aimbot']['fov']['size']['z'] = v
+        end)
+
+        local distSec = createSection(clFrame, "Distance", 5)
+        addToggle(distSec, "Enabled", cfg['camera aimbot']['distance check']['enabled'], 1, function(v) cfg['camera aimbot']['distance check']['enabled'] = v end)
+        addSlider(distSec, "Max Distance", 10, 1000, cfg['camera aimbot']['distance check']['max distance'], 2, function(v) cfg['camera aimbot']['distance check']['max distance'] = v end)
+    end
+
+    -- Silent Aim tab
+    local saFrame = createTab("Combat", "Silent Aim", 3)
+    do
+        local sec = createSection(saFrame, "Silent Aimbot", 1)
+        addToggle(sec, "Enabled", cfg['silent aimbot']['enabled'], 1, function(v) cfg['silent aimbot']['enabled'] = v end)
+        addDropdown(sec, "Lock Method", {"Auto", "Index", "Namecall"}, cfg['silent aimbot']['lock method'], 2, function(v) cfg['silent aimbot']['lock method'] = v end)
+        addDropdown(sec, "Mode", {"Toggle", "Hold"}, cfg['silent aimbot']['mode'], 3, function(v) cfg['silent aimbot']['mode'] = v end)
+        addDropdown(sec, "Hitpart", {"Closest Part", "Part Name"}, cfg['silent aimbot']['hitpart'], 4, function(v) cfg['silent aimbot']['hitpart'] = v end)
+        addToggle(sec, "Use Prediction", cfg['silent aimbot']['use prediction'], 5, function(v) cfg['silent aimbot']['use prediction'] = v end)
+
+        local predSec = createSection(saFrame, "Prediction", 2)
+        addSlider(predSec, "X", 0, 1, cfg['silent aimbot']['prediction']['x'], 1, function(v) cfg['silent aimbot']['prediction']['x'] = v end)
+        addSlider(predSec, "Y", 0, 1, cfg['silent aimbot']['prediction']['y'], 2, function(v) cfg['silent aimbot']['prediction']['y'] = v end)
+        addSlider(predSec, "Z", 0, 1, cfg['silent aimbot']['prediction']['z'], 3, function(v) cfg['silent aimbot']['prediction']['z'] = v end)
+
+        local fovSec = createSection(saFrame, "FOV", 3)
+        addToggle(fovSec, "Enabled", cfg['silent aimbot']['fov']['enabled'], 1, function(v) cfg['silent aimbot']['fov']['enabled'] = v end)
+        addToggle(fovSec, "Visible", cfg['silent aimbot']['fov']['visible'], 2, function(v) cfg['silent aimbot']['fov']['visible'] = v end)
+        addDropdown(fovSec, "Mode", {"3D", "2D"}, cfg['silent aimbot']['fov']['mode'], 3, function(v) cfg['silent aimbot']['fov']['mode'] = v end)
+        addSlider(fovSec, "Size", 1, 50, cfg['silent aimbot']['fov']['size']['x'], 4, function(v)
+            cfg['silent aimbot']['fov']['size']['x'] = v
+            cfg['silent aimbot']['fov']['size']['y'] = v
+            cfg['silent aimbot']['fov']['size']['z'] = v
+        end)
+
+        local distSec = createSection(saFrame, "Distance", 4)
+        addToggle(distSec, "Enabled", cfg['silent aimbot']['distance check']['enabled'], 1, function(v) cfg['silent aimbot']['distance check']['enabled'] = v end)
+        addSlider(distSec, "Max Distance", 10, 1000, cfg['silent aimbot']['distance check']['max distance'], 2, function(v) cfg['silent aimbot']['distance check']['max distance'] = v end)
+    end
+
+    -- Trigger Bot tab
+    local tbFrame = createTab("Combat", "Trigger Bot", 4)
+    do
+        local sec = createSection(tbFrame, "Trigger Bot", 1)
+        addToggle(sec, "Enabled", cfg['trigger bot']['enabled'], 1, function(v) cfg['trigger bot']['enabled'] = v end)
+        addDropdown(sec, "Mode", {"Toggle", "Hold"}, cfg['trigger bot']['mode'], 2, function(v) cfg['trigger bot']['mode'] = v end)
+        addSlider(sec, "Delay", 0, 1, cfg['trigger bot']['delay'], 3, function(v) cfg['trigger bot']['delay'] = v end)
+        addToggle(sec, "Require Target", cfg['trigger bot']['require target'], 4, function(v) cfg['trigger bot']['require target'] = v end)
+
+        local fovSec = createSection(tbFrame, "FOV", 2)
+        addToggle(fovSec, "Enabled", cfg['trigger bot']['fov']['enabled'], 1, function(v) cfg['trigger bot']['fov']['enabled'] = v end)
+        addToggle(fovSec, "Visible", cfg['trigger bot']['fov']['visible'], 2, function(v) cfg['trigger bot']['fov']['visible'] = v end)
+        addDropdown(fovSec, "Mode", {"3D", "2D"}, cfg['trigger bot']['fov']['mode'], 3, function(v) cfg['trigger bot']['fov']['mode'] = v end)
+        addSlider(fovSec, "Size", 1, 50, cfg['trigger bot']['fov']['size']['x'], 4, function(v)
+            cfg['trigger bot']['fov']['size']['x'] = v
+            cfg['trigger bot']['fov']['size']['y'] = v
+            cfg['trigger bot']['fov']['size']['z'] = v
+        end)
+
+        local distSec = createSection(tbFrame, "Distance", 3)
+        addToggle(distSec, "Enabled", cfg['trigger bot']['distance check']['enabled'], 1, function(v) cfg['trigger bot']['distance check']['enabled'] = v end)
+        addSlider(distSec, "Max Distance", 10, 1000, cfg['trigger bot']['distance check']['max distance'], 2, function(v) cfg['trigger bot']['distance check']['max distance'] = v end)
+    end
+
+    -- Hitbox tab
+    local hbFrame = createTab("Combat", "Hitbox", 5)
+    do
+        local sec = createSection(hbFrame, "Hitbox Expander", 1)
+        addToggle(sec, "Enabled", cfg['hitbox expander']['enabled'], 1, function(v) cfg['hitbox expander']['enabled'] = v end)
+        addSlider(sec, "Size", 1, 20, cfg['hitbox expander']['size'], 2, function(v) cfg['hitbox expander']['size'] = v end)
+    end
+
+    -- Visuals
+    local visuals = createPage("Visuals")
+    local espFrame, espShow = createTab("Visuals", "ESP", 1)
+    do
+        local sec = createSection(espFrame, "ESP", 1)
+        addToggle(sec, "Enabled", cfg['esp']['enabled'], 1, function(v) cfg['esp']['enabled'] = v end)
+        addToggle(sec, "Use Display Name", cfg['esp']['use display name'], 2, function(v) cfg['esp']['use display name'] = v end)
+        addToggle(sec, "Name Above", cfg['esp']['name above'], 3, function(v) cfg['esp']['name above'] = v end)
+        addKeybind(sec, "Toggle", cfg['binds']['esp'], 4, function(v) cfg['binds']['esp'] = v end)
+
+        local lineSec = createSection(espFrame, "Target Line", 2)
+        addToggle(lineSec, "Enabled", cfg['target line']['enabled'], 1, function(v) cfg['target line']['enabled'] = v end)
+        addSlider(lineSec, "Thickness", 0.5, 5, cfg['target line']['thickness'], 2, function(v) cfg['target line']['thickness'] = v end)
+        addSlider(lineSec, "Transparency", 0, 1, cfg['target line']['transparency'], 3, function(v) cfg['target line']['transparency'] = v end)
+    end
+    espShow()
+
+    -- Player Mods
+    local pmods = createPage("Player Mods")
+    local movFrame, movShow = createTab("Player Mods", "Movement", 1)
+    do
+        local jumpSec = createSection(movFrame, "Super Jump", 1)
+        addToggle(jumpSec, "Enabled", cfg['super jump']['enabled'], 1, function(v) cfg['super jump']['enabled'] = v end)
+        addSlider(jumpSec, "Jump Power", 50, 300, cfg['super jump']['jump power'], 2, function(v) cfg['super jump']['jump power'] = v end)
+        addKeybind(jumpSec, "Toggle", cfg['binds']['super jump'], 3, function(v) cfg['binds']['super jump'] = v end)
+
+        local speedSec = createSection(movFrame, "Speed", 2)
+        addToggle(speedSec, "Enabled", cfg['speed modifications']['enabled'], 1, function(v) cfg['speed modifications']['enabled'] = v end)
+        addSlider(speedSec, "Multiplier", 10, 100, cfg['speed modifications']['multiplier'], 2, function(v) cfg['speed modifications']['multiplier'] = v end)
+        addKeybind(speedSec, "Toggle", cfg['binds']['speed'], 3, function(v) cfg['binds']['speed'] = v end)
+
+        local spiderSec = createSection(movFrame, "Spiderman", 3)
+        addToggle(spiderSec, "Enabled", cfg['spiderman']['enabled'], 1, function(v) cfg['spiderman']['enabled'] = v end)
+        addSlider(spiderSec, "Jump Power", 20, 150, cfg['spiderman']['jumppower'], 2, function(v) cfg['spiderman']['jumppower'] = v end)
+        addSlider(spiderSec, "Knife Jump Power", 20, 150, cfg['spiderman']['knifejumppower'], 3, function(v) cfg['spiderman']['knifejumppower'] = v end)
+
+        local headSec = createSection(movFrame, "Headless", 4)
+        addToggle(headSec, "Enabled", cfg['headless']['enabled'], 1, function(v) cfg['headless']['enabled'] = v end)
+        addToggle(headSec, "Remove Face Accessories", cfg['headless']['remove face accessories'], 2, function(v) cfg['headless']['remove face accessories'] = v end)
+    end
+    movShow()
+
+    -- Weapon Mods
+    local wmods = createPage("Weapon Mods")
+    local modFrame, modShow = createTab("Weapon Mods", "Modifiers", 1)
+    do
+        local spreadSec = createSection(modFrame, "Spread Modifications", 1)
+        addToggle(spreadSec, "Enabled", cfg['spread modifications']['enabled'], 1, function(v) cfg['spread modifications']['enabled'] = v end)
+        addSlider(spreadSec, "Amount", 1, 100, cfg['spread modifications']['amount'], 2, function(v) cfg['spread modifications']['amount'] = v end)
+
+        local skinSec = createSection(modFrame, "Skin Changer", 2)
+        addToggle(skinSec, "Enabled", cfg['skins']['enabled'], 1, function(v) cfg['skins']['enabled'] = v end)
+    end
+    modShow()
+
+    -- Settings
+    local settings = createPage("Settings")
+    local setFrame, setShow = createTab("Settings", "Settings", 1)
+    do
+        local sec = createSection(setFrame, "General", 1)
+        addLabel(sec, "Press RightShift to toggle UI", 1)
+    end
+    setShow()
+
+    -- Build sidebar
+    addSectionLabel(sidebarScroll, "Cheats", 1)
+    local combatBtn = addSidebarButton(sidebarScroll, "Combat", "⚔", 2)
+    local visualsBtn = addSidebarButton(sidebarScroll, "Visuals", "👁", 3)
+    local pmodsBtn = addSidebarButton(sidebarScroll, "Player Mods", "🏃", 4)
+    local wmodsBtn = addSidebarButton(sidebarScroll, "Weapon Mods", "🔫", 5)
+    addSectionLabel(sidebarScroll, "Settings", 6)
+    local settingsBtn = addSidebarButton(sidebarScroll, "Settings", "⚙", 7)
+
+    sidebarButtons["Combat"] = combatBtn
+    sidebarButtons["Visuals"] = visualsBtn
+    sidebarButtons["Player Mods"] = pmodsBtn
+    sidebarButtons["Weapon Mods"] = wmodsBtn
+    sidebarButtons["Settings"] = settingsBtn
+
+    combatBtn.MouseButton1Click:Connect(function() showPage("Combat") end)
+    visualsBtn.MouseButton1Click:Connect(function() showPage("Visuals") end)
+    pmodsBtn.MouseButton1Click:Connect(function() showPage("Player Mods") end)
+    wmodsBtn.MouseButton1Click:Connect(function() showPage("Weapon Mods") end)
+    settingsBtn.MouseButton1Click:Connect(function() showPage("Settings") end)
+
+    showPage("Combat")
+
+    -- Toggle UI with RightShift
+    UserInputService.InputBegan:Connect(function(input, gpe)
+        if gpe then return end
+        if input.KeyCode == Enum.KeyCode.RightShift then
+            main.Visible = not main.Visible
+        end
+    end)
+end
+
 local players = game:GetService("Players")
 local uis = game:GetService("UserInputService")
 local runservice = game:GetService("RunService")

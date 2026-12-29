@@ -1014,6 +1014,7 @@ local camera = workspace.CurrentCamera
 local localplayer = players.LocalPlayer
 local mouse = localplayer:GetMouse()
 
+local konaKilled = false
 local currenttarget = nil
 local silentaimactive = false
 local camlockactive = false
@@ -2357,6 +2358,7 @@ local namecallready = false
 if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
     local oldnamecall
     oldnamecall = hookmetamethod(game, "__namecall", LPH_NO_VIRTUALIZE(function(self, ...)
+        if konaKilled then return oldnamecall(self, ...) end
         if getnamecallmethod() == "FireServer" then
             local redirected = routeaim(self, ...)
             if redirected then return oldnamecall(self, table.unpack(redirected, 1, redirected.n)) end
@@ -2372,6 +2374,7 @@ local oldindex = grm.__index
 setreadonly(grm, false)
 
 grm.__index = LPH_NO_VIRTUALIZE(function(self, key)
+    if konaKilled then return oldindex(self, key) end
     if not checkcaller() and self == mouse and cfg['silent aimbot']['enabled'] then
         if key == "Hit" or key == "Target" then
             local lockmethod = cfg['silent aimbot']['lock method']
@@ -2395,6 +2398,7 @@ end)
 
 local oldrandom
 oldrandom = hookfunction(math.random, LPH_NO_VIRTUALIZE(function(...)
+    if konaKilled then return oldrandom(...) end
     local args = {...}
     if checkcaller() then
         return oldrandom(...)
@@ -2539,6 +2543,14 @@ uis.InputBegan:Connect(function(input, processed)
     -- Panic key: destroy UI and clean up
     local panicOk, panicKey = pcall(function() return Enum.KeyCode[cfg['binds']['panic']] end)
     if panicOk and input.KeyCode == panicKey then
+        konaKilled = true
+        silentaimactive = false
+        camlockactive = false
+        triggerenabled = false
+        superjumpenabled = false
+        speedenabled = false
+        currenttarget = nil
+
         local pg = localplayer:FindFirstChild("PlayerGui")
         if pg then
             local sg = pg:FindFirstChild("KonaUI")
@@ -2557,16 +2569,30 @@ uis.InputBegan:Connect(function(input, processed)
             if data.text then data.text:Remove() end
             if data.line then data.line:Remove() end
         end
+        for userid, esp in pairs(esplabels) do
+            if esp.nametag then esp.nametag:Remove() end
+            esplabels[userid] = nil
+        end
         local hum = localplayer.Character and localplayer.Character:FindFirstChild("Humanoid")
         if hum then
             hum.UseJumpPower = false
             hum.WalkSpeed = 16
+            hum.JumpPower = 50
         end
         cfg['hitbox expander']['enabled'] = false
+        cfg['silent aimbot']['enabled'] = false
+        cfg['camera aimbot']['enabled'] = false
+        cfg['trigger bot']['enabled'] = false
+        cfg['esp']['enabled'] = false
+        cfg['super jump']['enabled'] = false
+        cfg['speed']['enabled'] = false
+        cfg['spiderman']['enabled'] = false
+        cfg['headless']['enabled'] = false
+        cfg['spread modifications']['enabled'] = false
         for _, player in pairs(players:GetPlayers()) do
             if player ~= localplayer and player.Character then
                 local hrp = player.Character:FindFirstChild("HumanoidRootPart")
-                if hrp then hrp.Size = Vector3.new(2, 2, 1); hrp.Transparency = 1 end
+                if hrp then hrp.Size = Vector3.new(2, 2, 1); hrp.Transparency = 1; hrp.CanCollide = true end
             end
         end
         return
@@ -2732,6 +2758,7 @@ uis.InputEnded:Connect(function(input, processed)
 end)
 
 runservice.RenderStepped:Connect(LPH_NO_VIRTUALIZE(function(dt)
+    if konaKilled then return end
     if cfg['targeting']['mode'] == 'Automatic' then
         local now = tick()
         if now - lasttargetscan >= scanrate then

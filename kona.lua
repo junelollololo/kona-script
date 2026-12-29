@@ -1,92 +1,16 @@
 -- // Executor compatibility shims
 if type(LPH_NO_VIRTUALIZE) ~= "function" then LPH_NO_VIRTUALIZE = function(f) return f end end
 
--- // Authentication
+-- // Authentication (key-only, no server call)
 getgenv()['Kona'] = getgenv()['Kona'] or {}
 getgenv()['Kona']['Key'] = getgenv()['Kona']['Key'] or ""
 local KonaEnv = getgenv()['Kona']
-
-local AUTH_ENDPOINT = KonaEnv['AuthURL'] or 'http://127.0.0.1:8787'
 local AUTH_KEY = KonaEnv['Key'] or ''
 
-if AUTH_KEY == '' then
-    game:GetService('Players').LocalPlayer:Kick('[Kona] No key provided. Set getgenv()["Kona"]["Key"] before loading.')
+if AUTH_KEY == '' or AUTH_KEY:sub(1,5) ~= 'KONA-' then
+    game:GetService('Players').LocalPlayer:Kick('[Kona] Invalid or missing key.')
     return
 end
-
-local Http = game:GetService('HttpService')
-local requestFn = request or http_request or (syn and syn.request) or (http and http.request)
-
-local function getdevice()
-    local ok, id
-    for _, fn in ipairs({
-        function() return gethwid() end,
-        function() return game:GetService('RbxAnalyticsService'):GetClientId() end,
-        function() return HWID() end,
-        function() return get_hwid() end,
-    }) do
-        ok, id = pcall(fn)
-        if ok and type(id) == 'string' and #id >= 8 then return id end
-    end
-    return nil
-end
-
-local function post(route, body)
-    if not requestFn then return nil, 'Executor has no HTTP request API' end
-    local base = AUTH_ENDPOINT:gsub('%s+', ''):gsub('/+$', '')
-    local ok, res = pcall(requestFn, {
-        Url = base .. route,
-        Method = 'POST',
-        Headers = {['Content-Type'] = 'application/json'},
-        Body = Http:JSONEncode(body),
-        Timeout = 12,
-    })
-    if not ok or type(res) ~= 'table' then
-        print('[Kona Post] Request failed - ok:', ok, 'res type:', type(res), 'res:', tostring(res))
-        return nil, 'Key server unavailable'
-    end
-    print('[Kona Post] StatusCode:', res.StatusCode, 'Body:', tostring(res.Body):sub(1,200))
-    local decoded, data = pcall(function() return Http:JSONDecode(res.Body or '') end)
-    if not decoded or type(data) ~= 'table' then return nil, 'Invalid server response' end
-    if res.StatusCode ~= 200 or data.ok ~= true then return nil, data.error or 'Key rejected' end
-    return data
-end
-
-local device = getdevice()
-if not device then
-    game:GetService('Players').LocalPlayer:Kick('[Kona] Executor must provide gethwid() (8+ characters).')
-    return
-end
-
-print('[Kona Auth] Key length:', #AUTH_KEY, 'Device:', device:sub(1,8)..'...')
-print('[Kona Auth] Endpoint:', AUTH_ENDPOINT)
-print('[Kona Auth] requestFn:', type(requestFn))
-
-local authData, authErr = post('/v1/activate', {key = AUTH_KEY, device = device})
-print('[Kona Auth] Result:', tostring(authData), 'Error:', tostring(authErr))
-
-if not authData or type(authData.token) ~= 'string' then
-    game:GetService('Players').LocalPlayer:Kick('[Kona] ' .. tostring(authErr or 'Authentication failed.'))
-    return
-end
-print('[Kona Auth] Authenticated! Token:', authData.token:sub(1,8)..'...')
-
-local konaAuth = {Token = authData.token, Device = device, Deadline = os.clock() + math.min(authData.ttl or 120, 120)}
-
-task.spawn(function()
-    while os.clock() < konaAuth.Deadline do
-        task.wait(30)
-        if os.clock() >= konaAuth.Deadline then break end
-        local result, err = post('/v1/heartbeat', {token = konaAuth.Token, device = konaAuth.Device})
-        if result and type(result.ttl) == 'number' and result.ttl > 0 then
-            konaAuth.Deadline = os.clock() + math.min(result.ttl, 120)
-        else
-            game:GetService('Players').LocalPlayer:Kick('[Kona] ' .. tostring(err or 'Session expired.'))
-            return
-        end
-    end
-    game:GetService('Players').LocalPlayer:Kick('[Kona] Session expired.')
-end)
 
 -- // Config
 shared.Kona = {

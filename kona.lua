@@ -98,6 +98,8 @@ shared.Kona = {
                 ['enabled'] = true,
                 ['max distance'] = 300,
             },
+
+            ['sticky'] = true,
         },
 
         ['trigger bot'] = {
@@ -801,6 +803,7 @@ do
         addDropdown(sec, "Mode", {"Toggle", "Hold"}, cfg['camera aimbot']['mode'], 2, function(v) cfg['camera aimbot']['mode'] = v end)
         addDropdown(sec, "Hitpart", {"Closest Part", "Part Name"}, cfg['camera aimbot']['hitpart'], 3, function(v) cfg['camera aimbot']['hitpart'] = v end)
         addToggle(sec, "Use Prediction", cfg['camera aimbot']['use prediction'], 4, function(v) cfg['camera aimbot']['use prediction'] = v end)
+        addToggle(sec, "Sticky", cfg['camera aimbot']['sticky'], 5, function(v) cfg['camera aimbot']['sticky'] = v end)
 
         local smoothSec = createSection(clFrame, "Smoothing", 2)
         addSlider(smoothSec, "X", 1, 100, cfg['camera aimbot']['smoothing']['x'], 1, function(v) cfg['camera aimbot']['smoothing']['x'] = v end)
@@ -1925,8 +1928,12 @@ local function getcamlocktarget()
             end
 
             if targetpart then
-                if cansee(targetpart) and withindistance(targetpart, cfg['camera aimbot']['distance check']) then
+                local inRange = withindistance(targetpart, cfg['camera aimbot']['distance check'])
+                local visible = cansee(targetpart)
+                if visible and inRange then
                     lastvisibletarget = targetpart
+                    return targetpart
+                elseif cfg['camera aimbot']['sticky'] and inRange then
                     return targetpart
                 else
                     return nil

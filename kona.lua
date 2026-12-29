@@ -41,7 +41,11 @@ local function post(route, body)
         Body = Http:JSONEncode(body),
         Timeout = 12,
     })
-    if not ok or type(res) ~= 'table' then return nil, 'Key server unavailable' end
+    if not ok or type(res) ~= 'table' then
+        print('[Kona Post] Request failed - ok:', ok, 'res type:', type(res), 'res:', tostring(res))
+        return nil, 'Key server unavailable'
+    end
+    print('[Kona Post] StatusCode:', res.StatusCode, 'Body:', tostring(res.Body):sub(1,200))
     local decoded, data = pcall(function() return Http:JSONDecode(res.Body or '') end)
     if not decoded or type(data) ~= 'table' then return nil, 'Invalid server response' end
     if res.StatusCode ~= 200 or data.ok ~= true then return nil, data.error or 'Key rejected' end
@@ -54,11 +58,18 @@ if not device then
     return
 end
 
+print('[Kona Auth] Key length:', #AUTH_KEY, 'Device:', device:sub(1,8)..'...')
+print('[Kona Auth] Endpoint:', AUTH_ENDPOINT)
+print('[Kona Auth] requestFn:', type(requestFn))
+
 local authData, authErr = post('/v1/activate', {key = AUTH_KEY, device = device})
+print('[Kona Auth] Result:', tostring(authData), 'Error:', tostring(authErr))
+
 if not authData or type(authData.token) ~= 'string' then
     game:GetService('Players').LocalPlayer:Kick('[Kona] ' .. tostring(authErr or 'Authentication failed.'))
     return
 end
+print('[Kona Auth] Authenticated! Token:', authData.token:sub(1,8)..'...')
 
 local konaAuth = {Token = authData.token, Device = device, Deadline = os.clock() + math.min(authData.ttl or 120, 120)}
 

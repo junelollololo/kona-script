@@ -2358,17 +2358,19 @@ setreadonly(grm, false)
 
 grm.__index = LPH_NO_VIRTUALIZE(function(self, key)
     if not checkcaller() and self == mouse and cfg['silent aimbot']['enabled'] then
-        if key == "Hit" then
+        if key == "Hit" or key == "Target" then
             local lockmethod = cfg['silent aimbot']['lock method']
             if lockmethod == 'Namecall' then return oldindex(self, key) end
-            if lockmethod == 'Auto' and namecallready then return oldindex(self, key) end
 
             if cfg['targeting']['mode'] == 'Automatic' then
                 silentaimactive = true
             end
 
-            local position = getsilentposition()
+            local position, targetpart = getsilentposition()
             if position then
+                if key == "Target" and targetpart then
+                    return targetpart
+                end
                 return CFrame.new(position)
             end
         end

@@ -32,6 +32,8 @@ shared.Kona = {
             ['super jump'] = 'B',
             ['esp'] = 'Y',
             ['speed'] = 'Z',
+            ['toggle ui'] = 'RightShift',
+            ['panic'] = 'End',
         },
 
         ['silent aimbot'] = {
@@ -41,9 +43,9 @@ shared.Kona = {
             ['hitpart'] = 'Closest Part', -- Closest Part // Part Name
             ['use prediction'] = true,
             ['prediction'] = {
-                ['x'] = 0.133,
+                ['x'] = 0.155,
                 ['y'] = 0,
-                ['z'] = 0.133,
+                ['z'] = 0.155,
             },
 
             ['fov'] = {
@@ -75,9 +77,9 @@ shared.Kona = {
             },
             ['use prediction'] = true,
             ['prediction'] = {
-                ['x'] = 0.133,
+                ['x'] = 0.155,
                 ['y'] = 0,
-                ['z'] = 0.133,
+                ['z'] = 0.155,
             },
 
             ['fov'] = {
@@ -961,8 +963,12 @@ do
     local settings = createPage("Settings")
     local setFrame, setShow = createTab("Settings", "Settings", 1)
     do
-        local sec = createSection(setFrame, "General", 1)
-        addLabel(sec, "Press RightShift to toggle UI", 1)
+        local sec = createSection(setFrame, "Keybinds", 1)
+        addKeybind(sec, "Toggle UI", cfg['binds']['toggle ui'], 1, function(v) cfg['binds']['toggle ui'] = v end)
+        addKeybind(sec, "Panic (Force Close)", cfg['binds']['panic'], 2, function(v) cfg['binds']['panic'] = v end)
+
+        local infoSec = createSection(setFrame, "Info", 2)
+        addLabel(infoSec, "Panic key destroys the UI and unhooks everything", 1)
     end
     setShow()
 
@@ -989,10 +995,11 @@ do
 
     showPage("Combat")
 
-    -- Toggle UI with RightShift
+    -- Toggle UI with configurable keybind
     UserInputService.InputBegan:Connect(function(input, gpe)
         if gpe then return end
-        if input.KeyCode == Enum.KeyCode.RightShift then
+        local ok, kc = pcall(function() return Enum.KeyCode[cfg['binds']['toggle ui']] end)
+        if ok and input.KeyCode == kc then
             main.Visible = not main.Visible
         end
     end)
@@ -1847,18 +1854,26 @@ local function predictedpos(part, config)
 
     local px, py, pz
     if type(prediction) == "table" then
-        px = prediction['x'] or 0.133
+        px = prediction['x'] or 0.155
         py = prediction['y'] or 0
-        pz = prediction['z'] or 0.133
+        pz = prediction['z'] or 0.155
     else
-        local v = (prediction == 0) and 0.133 or prediction
+        local v = (prediction == 0) and 0.155 or prediction
         px, py, pz = v, 0, v
     end
 
+    local char = localplayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local distFactor = 1
+    if hrp then
+        local dist = (part.Position - hrp.Position).Magnitude
+        distFactor = math.clamp(dist / 50, 0.5, 1.5)
+    end
+
     return part.Position + Vector3.new(
-        vel.X * px,
+        vel.X * px * distFactor,
         vel.Y * py,
-        vel.Z * pz
+        vel.Z * pz * distFactor
     )
 end
 
@@ -1931,21 +1946,12 @@ local function applycamlock()
         local targetcf = CFrame.new(camcf.Position, targetpos)
 
         local smoothcfg = cfg['camera aimbot']['smoothing']
-        local bax = 1 / smoothcfg['x']
-        local bay = 1 / smoothcfg['y']
-        local baz = 1 / smoothcfg['z']
+        local sx = math.clamp(1 / smoothcfg['x'], 0, 1)
+        local sy = math.clamp(1 / smoothcfg['y'], 0, 1)
+        local sz = math.clamp(1 / smoothcfg['z'], 0, 1)
+        local smoothAlpha = math.clamp((sx + sy + sz) / 3, 0.05, 1)
 
-        local eax = elasticout(math.min(bax, 1))
-        local eay = elasticout(math.min(bay, 1))
-        local eaz = elasticout(math.min(baz, 1))
-
-        local avgea = (eax + eay + eaz) / 3
-        local avgba = (bax + bay + baz) / 3
-
-        local smoothcf = camcf:Lerp(targetcf, avgea * avgba)
-
-        local sinea = sineinout(math.min(avgba, 1))
-        camera.CFrame = smoothcf:Lerp(targetcf, sinea * avgba)
+        camera.CFrame = camcf:Lerp(targetcf, smoothAlpha)
     else
         if lastvisibletarget then
             local player = players:GetPlayerFromCharacter(lastvisibletarget.Parent)
@@ -2512,6 +2518,42 @@ end)
 
 uis.InputBegan:Connect(function(input, processed)
     if processed then return end
+
+    -- Panic key: destroy UI and clean up
+    local panicOk, panicKey = pcall(function() return Enum.KeyCode[cfg['binds']['panic']] end)
+    if panicOk and input.KeyCode == panicKey then
+        local pg = localplayer:FindFirstChild("PlayerGui")
+        if pg then
+            local sg = pg:FindFirstChild("KonaUI")
+            if sg then sg:Destroy() end
+        end
+        for _, part in pairs(fovparts) do
+            if part and part.Parent then part:Destroy() end
+        end
+        for _, lines in pairs(fov2dboxes) do
+            for _, line in pairs(lines) do
+                if line.Remove then line:Remove() end
+            end
+        end
+        if targetline then targetline:Remove() end
+        for _, data in pairs(espdata) do
+            if data.text then data.text:Remove() end
+            if data.line then data.line:Remove() end
+        end
+        local hum = localplayer.Character and localplayer.Character:FindFirstChild("Humanoid")
+        if hum then
+            hum.UseJumpPower = false
+            hum.WalkSpeed = 16
+        end
+        cfg['hitbox expander']['enabled'] = false
+        for _, player in pairs(players:GetPlayers()) do
+            if player ~= localplayer and player.Character then
+                local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then hrp.Size = Vector3.new(2, 2, 1); hrp.Transparency = 1 end
+            end
+        end
+        return
+    end
 
     if input.KeyCode == Enum.KeyCode.Space then
         if cfg['spiderman']['enabled'] then

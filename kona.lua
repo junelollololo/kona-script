@@ -926,7 +926,23 @@ do
         addSlider(spiderSec, "Knife Jump Power", 20, 150, cfg['spiderman']['knifejumppower'], 3, function(v) cfg['spiderman']['knifejumppower'] = v end)
 
         local headSec = createSection(movFrame, "Headless", 4)
-        addToggle(headSec, "Enabled", cfg['headless']['enabled'], 1, function(v) cfg['headless']['enabled'] = v end)
+        addToggle(headSec, "Enabled", cfg['headless']['enabled'], 1, function(v)
+            cfg['headless']['enabled'] = v
+            if not v and localplayer.Character then
+                local head = localplayer.Character:FindFirstChild("Head")
+                if head then
+                    head.Transparency = 0
+                    head.CanCollide = true
+                    for _, desc in ipairs(head:GetDescendants()) do
+                        if desc:IsA("Decal") or desc:IsA("Texture") or desc.Name == "face" then
+                            desc.Transparency = 0
+                        elseif desc:IsA("SpecialMesh") then
+                            desc.Scale = Vector3.new(1, 1, 1)
+                        end
+                    end
+                end
+            end
+        end)
         addToggle(headSec, "Remove Face Accessories", cfg['headless']['remove face accessories'], 2, function(v) cfg['headless']['remove face accessories'] = v end)
     end
     movShow()
@@ -2792,31 +2808,36 @@ runservice.RenderStepped:Connect(LPH_NO_VIRTUALIZE(function(dt)
 
     triggerbot()
 
-    if superjumpenabled and cfg['super jump']['enabled'] then
-        local hum = localplayer.Character and localplayer.Character:FindFirstChild("Humanoid")
-        if hum then
+    local hum = localplayer.Character and localplayer.Character:FindFirstChild("Humanoid")
+    if hum then
+        if superjumpenabled and cfg['super jump']['enabled'] then
             hum.UseJumpPower = true
             if hum.JumpPower ~= cfg['super jump']['jump power'] then
                 hum.JumpPower = cfg['super jump']['jump power']
             end
+        else
+            if hum.JumpPower ~= 50 then
+                hum.UseJumpPower = false
+                hum.JumpPower = 50
+            end
         end
-    end
 
-    if cfg['speed modifications']['enabled'] and speedenabled then
-        local hum = localplayer.Character and localplayer.Character:FindFirstChild("Humanoid")
-        if hum then
+        if cfg['speed modifications']['enabled'] and speedenabled then
             hum.WalkSpeed = 16 * cfg['speed modifications']['multiplier']
+        else
+            if hum.WalkSpeed ~= 16 then
+                hum.WalkSpeed = 16
+            end
         end
     end
 
-    if cfg['hitbox expander']['enabled'] then
-        for _, player in pairs(players:GetPlayers()) do
-            if player ~= localplayer and player.Character then
-                local hrp = player.Character:FindFirstChild("HumanoidRootPart")
-                if hrp then
+    for _, player in pairs(players:GetPlayers()) do
+        if player ~= localplayer and player.Character then
+            local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                if cfg['hitbox expander']['enabled'] then
                     hrp.Size = Vector3.new(cfg['hitbox expander']['size'], cfg['hitbox expander']['size'], cfg['hitbox expander']['size'])
                     hrp.CanCollide = false
-
                     if cfg['hitbox expander']['Visualize'] then
                         hrp.Transparency = 0.7
                         hrp.BrickColor = BrickColor.new("Really blue")
@@ -2824,6 +2845,10 @@ runservice.RenderStepped:Connect(LPH_NO_VIRTUALIZE(function(dt)
                     else
                         hrp.Transparency = 1
                     end
+                else
+                    hrp.Size = Vector3.new(2, 2, 1)
+                    hrp.Transparency = 1
+                    hrp.CanCollide = true
                 end
             end
         end

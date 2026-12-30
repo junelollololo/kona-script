@@ -47,6 +47,7 @@ shared.Kona = {
                 ['y'] = 0,
                 ['z'] = 0.155,
             },
+            ['resolver'] = 'None', -- None // Recalculate // MoveDirection // LookVector
 
             ['fov'] = {
                 ['enabled'] = true,
@@ -81,6 +82,7 @@ shared.Kona = {
                 ['y'] = 0,
                 ['z'] = 0.155,
             },
+            ['resolver'] = 'None', -- None // Recalculate // MoveDirection // LookVector
 
             ['fov'] = {
                 ['enabled'] = true,
@@ -814,6 +816,7 @@ do
         addSlider(predSec, "X", 0, 1, cfg['camera aimbot']['prediction']['x'], 1, function(v) cfg['camera aimbot']['prediction']['x'] = v end)
         addSlider(predSec, "Y", 0, 1, cfg['camera aimbot']['prediction']['y'], 2, function(v) cfg['camera aimbot']['prediction']['y'] = v end)
         addSlider(predSec, "Z", 0, 1, cfg['camera aimbot']['prediction']['z'], 3, function(v) cfg['camera aimbot']['prediction']['z'] = v end)
+        addDropdown(predSec, "Resolver", {"None", "Recalculate", "MoveDirection", "LookVector"}, cfg['camera aimbot']['resolver'], 4, function(v) cfg['camera aimbot']['resolver'] = v end)
 
         local fovSec = createSection(clFrame, "FOV", 4)
         addToggle(fovSec, "Enabled", cfg['camera aimbot']['fov']['enabled'], 1, function(v) cfg['camera aimbot']['fov']['enabled'] = v end)
@@ -839,11 +842,19 @@ do
         addDropdown(sec, "Mode", {"Toggle", "Hold"}, cfg['silent aimbot']['mode'], 3, function(v) cfg['silent aimbot']['mode'] = v end)
         addDropdown(sec, "Hitpart", {"Closest Part", "Part Name"}, cfg['silent aimbot']['hitpart'], 4, function(v) cfg['silent aimbot']['hitpart'] = v end)
         addToggle(sec, "Use Prediction", cfg['silent aimbot']['use prediction'], 5, function(v) cfg['silent aimbot']['use prediction'] = v end)
+        local aimlbl = addLabel(sec, "Remote: searching...", 6)
+        aimlbl.TextSize = 11
+        aimlbl.TextWrapped = true
+        aimlbl.TextYAlignment = Enum.TextYAlignment.Top
+        aimlbl.Size = UDim2.new(1, 0, 0, 34)
+        aimlbl.TextColor3 = COLORS.dim
+        KonaEnv.aimStatusLabel = aimlbl
 
         local predSec = createSection(saFrame, "Prediction", 2)
         addSlider(predSec, "X", 0, 1, cfg['silent aimbot']['prediction']['x'], 1, function(v) cfg['silent aimbot']['prediction']['x'] = v end)
         addSlider(predSec, "Y", 0, 1, cfg['silent aimbot']['prediction']['y'], 2, function(v) cfg['silent aimbot']['prediction']['y'] = v end)
         addSlider(predSec, "Z", 0, 1, cfg['silent aimbot']['prediction']['z'], 3, function(v) cfg['silent aimbot']['prediction']['z'] = v end)
+        addDropdown(predSec, "Resolver", {"None", "Recalculate", "MoveDirection", "LookVector"}, cfg['silent aimbot']['resolver'], 4, function(v) cfg['silent aimbot']['resolver'] = v end)
 
         local fovSec = createSection(saFrame, "FOV", 3)
         addToggle(fovSec, "Enabled", cfg['silent aimbot']['fov']['enabled'], 1, function(v) cfg['silent aimbot']['fov']['enabled'] = v end)
@@ -1045,6 +1056,12 @@ local lastvisibletarget = nil
 local lasttriggerclick = 0
 local lasttargetscan = 0
 local scanrate = 1 / 20
+local aimframe = 0
+local aimpredictioncache = {}
+local aimresolvers = {}
+local namecallready = false
+local directready = false
+local indexready = false
 
 local haswalljumped = false
 local walljumpconnection = nil
@@ -1875,35 +1892,106 @@ local function findtarget(fovcfg, distcfg, knifecheck)
     return nil
 end
 
+local function isfinitevector(v)
+    return v.X == v.X and v.Y == v.Y and v.Z == v.Z
+        and math.abs(v.X) ~= math.huge
+        and math.abs(v.Y) ~= math.huge
+        and math.abs(v.Z) ~= math.huge
+end
+
+local function finitenumber(v, fallback)
+    v = tonumber(v)
+    if not v or v ~= v or math.abs(v) == math.huge then return fallback end
+    return v
+end
+
+-- Predicted aim point. Mirrors Static.cc/Celex:
+--   pos + Vector3.new(vel.X * h, vel.Y * v, vel.Z * h)
+-- Cached once per frame per config/part and rejects NaN/inf.
 local function predictedpos(part, config)
+    if not part then return nil end
     if not config['use prediction'] then return part.Position end
 
-    local vel = part.AssemblyLinearVelocity
-    local prediction = config['prediction']
+    local cache = aimpredictioncache[config]
+    if not cache then
+        cache = {frame = -1, part = nil, position = nil}
+        aimpredictioncache[config] = cache
+    end
+    if cache.frame == aimframe and cache.part == part then
+        return cache.position
+    end
 
+    local position = part.Position
+    local velocity = part.AssemblyLinearVelocity
+    if typeof(velocity) ~= "Vector3" or not isfinitevector(velocity) then
+        velocity = Vector3.zero
+    end
+
+    local state = aimresolvers[config]
+    if not state then
+        state = {part = nil, position = nil, velocity = Vector3.zero, time = 0}
+        aimresolvers[config] = state
+    end
+    if state.part ~= part then
+        state.part = part
+        state.position = nil
+        state.velocity = velocity
+        state.time = 0
+    end
+
+    local resolver = config['resolver']
+    if resolver == "Recalculate" then
+        local now = os.clock()
+        local delta = now - state.time
+        if state.position and delta >= 1 / 240 then
+            local measured = (position - state.position) / delta
+            if isfinitevector(measured) then state.velocity = measured end
+        end
+        velocity = state.velocity
+        if not state.position or delta >= 1 / 240 then
+            state.position = position
+            state.time = now
+        end
+    elseif resolver == "MoveDirection" or resolver == "LookVector" then
+        local character = part.Parent
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            if resolver == "MoveDirection" then
+                local movement = humanoid.MoveDirection * humanoid.WalkSpeed
+                velocity = Vector3.new(movement.X, velocity.Y, movement.Z)
+            else
+                velocity = part.CFrame.LookVector * humanoid.WalkSpeed
+            end
+        end
+    end
+
+    local prediction = config['prediction']
     local px, py, pz
     if type(prediction) == "table" then
-        px = prediction['x'] or 0.155
-        py = prediction['y'] or 0
-        pz = prediction['z'] or 0.155
+        px = finitenumber(prediction['x'], 0.155)
+        py = finitenumber(prediction['y'], 0)
+        pz = finitenumber(prediction['z'], 0.155)
     else
-        local v = (prediction == 0) and 0.155 or prediction
+        local v = finitenumber((prediction == 0) and 0.155 or prediction, 0.155)
         px, py, pz = v, 0, v
     end
 
-    local char = localplayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local distFactor = 1
-    if hrp then
-        local dist = (part.Position - hrp.Position).Magnitude
-        distFactor = math.clamp(dist / 50, 0.5, 1.5)
+    local predicted = position + Vector3.new(
+        velocity.X * px,
+        velocity.Y * py,
+        velocity.Z * pz
+    )
+    if not isfinitevector(predicted) then
+        cache.frame = aimframe
+        cache.part = part
+        cache.position = nil
+        return nil
     end
 
-    return part.Position + Vector3.new(
-        vel.X * px * distFactor,
-        vel.Y * py,
-        vel.Z * pz * distFactor
-    )
+    cache.frame = aimframe
+    cache.part = part
+    cache.position = predicted
+    return predicted
 end
 
 local function getcamlocktarget()
@@ -1973,7 +2061,7 @@ local function applycamlock()
     local target = getcamlocktarget()
 
     if target then
-        local targetpos = predictedpos(target, cfg['camera aimbot'])
+        local targetpos = predictedpos(target, cfg['camera aimbot']) or target.Position
 
         local camcf = camera.CFrame
         local targetcf = CFrame.new(camcf.Position, targetpos)
@@ -2105,6 +2193,7 @@ local function triggerbot()
 
     local target = currenttarget
     if not target then
+        if cfg['trigger bot']['require target'] then return end
         local mouseTarget = mouse.Target
         if mouseTarget then
             local char = mouseTarget:FindFirstAncestorOfClass("Model")
@@ -2293,78 +2382,192 @@ local function oncharspiderman(char)
     setupwalljumpreset()
 end
 
--- MainEvent remote finder
+-- ==================== Silent aim routing ====================
+-- Mirrors the current Da Hood weapon flow (Static.cc / Celex):
+--   aim updates: command, Vector3 / CFrame / table with a named hit field
+--   shots:       ShootGun(command, handle, origin, hitPoint, hitPart, normal)
+-- Shots replace only hitPoint/hitPart; handle, origin and normal are preserved.
+-- Lock methods:
+--   Auto     = packet routing (namecall + direct FireServer); falls back to a
+--              scoped Index hook only when no packet hook could be installed.
+--   Namecall = packet routing only.
+--   Index    = scoped mouse.Hit / mouse.Target / mouse.UnitRay spoof for the
+--              equipped weapon's own scripts only (shop/UI keep the real mouse).
 local MainEvent = nil
 local aimcommands = {
     UpdateMousePos = true, GetMousePos = true, MousePos = true, MOUSE = true,
     MousePosUpdate = true, UpdateMousePosI2 = true, UpdateMousePosI = true,
-    UpdateAim = true, MouseUpdatedPos = true, Mouse = true,
+    UpdateAim = true, MouseUpdatedPos = true, MoonUpdateMousePos = true, Mouse = true,
 }
 local shotcommands = {Shoot = true, ShootGun = true, FireGun = true}
-
-for _, name in ipairs({"MainEvent", "MAINEVENT", "MainRemoteEvent", "Bullets", "Remote"}) do
-    local remote = replicatedstorage:FindFirstChild(name, true)
-    if remote and remote:IsA("RemoteEvent") then MainEvent = remote; break end
+local aimremotenames = {"MainEvent", "MAINEVENT", "MainRemoteEvent", "Bullets", ".gg/untitledhood", "Remote"}
+local aimremoteset = {}
+for _, name in ipairs(aimremotenames) do
+    aimremoteset[name] = true
 end
-replicatedstorage.DescendantAdded:Connect(function(remote)
-    if not MainEvent and remote:IsA("RemoteEvent") then
-        if remote.Name == "MainEvent" or remote.Name == "MainRemoteEvent" then
+
+local function discoveraimremote()
+    if MainEvent and MainEvent.Parent then return MainEvent end
+    MainEvent = nil
+    for _, name in ipairs(aimremotenames) do
+        local remote = replicatedstorage:FindFirstChild(name, true)
+        if remote and remote:IsA("RemoteEvent") then
             MainEvent = remote
+            return remote
         end
+    end
+    return nil
+end
+discoveraimremote()
+replicatedstorage.DescendantAdded:Connect(function(remote)
+    if not MainEvent and remote:IsA("RemoteEvent") and aimremoteset[remote.Name] then
+        MainEvent = remote
     end
 end)
 
+local aimstatus = "No confirmed shot"
+local redirectedpackets = 0
+local weaponpackets = 0
+local packethistory = {}
+local lastpacket = nil
+local lastaimcommand = nil
+
+local function isaimremote(remote)
+    if not remote or not MainEvent then return false end
+    if remote == MainEvent then return true end
+    if type(compareinstances) == "function" then
+        local ok, equal = pcall(compareinstances, remote, MainEvent)
+        return ok and equal == true
+    end
+    return false
+end
+
+local function describeaimpacket(...)
+    local fields = {}
+    for index = 1, math.min(select("#", ...), 8) do
+        local value = select(index, ...)
+        local kind = typeof(value)
+        if index == 1 and type(value) == "string" then kind = value:sub(1, 60) end
+        if type(value) == "table" then
+            local keys = {}
+            for key, entry in pairs(value) do
+                if #keys >= 6 then break end
+                table.insert(keys, tostring(key):sub(1, 24) .. ":" .. typeof(entry))
+            end
+            table.sort(keys)
+            kind = "table{" .. table.concat(keys, ",") .. "}"
+        end
+        table.insert(fields, kind)
+    end
+    return table.concat(fields, " / ")
+end
+
+local function recordaimpacket(...)
+    local signature = describeaimpacket(...)
+    if packethistory[#packethistory] ~= signature then
+        table.insert(packethistory, signature)
+        if #packethistory > 4 then table.remove(packethistory, 1) end
+    end
+    lastpacket = signature
+end
+
+local function getaimreport()
+    local lockmethod = cfg['silent aimbot']['lock method']
+    local targetplayer = nil
+    if currenttarget and currenttarget.Parent then
+        targetplayer = players:GetPlayerFromCharacter(currenttarget.Parent)
+    end
+    local hooks = {}
+    if namecallready then table.insert(hooks, "namecall") end
+    if directready then table.insert(hooks, "direct") end
+    if indexready then table.insert(hooks, "index") end
+    return table.concat({
+        "Kona aim diagnostics (client routing; no confirmed server hit)",
+        "place=" .. tostring(game.PlaceId) .. " | lock method=" .. tostring(lockmethod),
+        "enabled=" .. tostring(cfg['silent aimbot']['enabled']) .. " | active=" .. tostring(silentaimactive),
+        "target=" .. (targetplayer and targetplayer.DisplayName or "none") .. " | part=" .. tostring(currenttarget and currenttarget.Name),
+        "remote=" .. (MainEvent and MainEvent:GetFullName() or "not found"),
+        "hooks=" .. (#hooks > 0 and table.concat(hooks, "+") or "none"),
+        "client rewrites=" .. tostring(redirectedpackets) .. " | weapon rewrites=" .. tostring(weaponpackets),
+        "last command=" .. tostring(lastaimcommand or "none") .. " | last outgoing=" .. (lastpacket or "none observed"),
+        "state=" .. tostring(aimstatus),
+        "recent packets=" .. (#packethistory > 0 and table.concat(packethistory, " ; ") or "none"),
+    }, "\n")
+end
+KonaEnv.getAimReport = getaimreport
+
+local function getaimshortstatus()
+    local hooks = {}
+    if namecallready then table.insert(hooks, "namecall") end
+    if directready then table.insert(hooks, "direct") end
+    if indexready then table.insert(hooks, "index") end
+    return string.format(
+        "Remote: %s | hooks: %s\nRewrites: %d (weapon %d) | State: %s",
+        MainEvent and MainEvent.Name or "not found",
+        #hooks > 0 and table.concat(hooks, "+") or "none",
+        redirectedpackets,
+        weaponpackets,
+        aimstatus
+    )
+end
+
 local function getsilentposition()
+    if konaKilled then return nil, nil end
     if not cfg['silent aimbot']['enabled'] then return nil, nil end
     if not silentaimactive and cfg['targeting']['mode'] ~= 'Automatic' then return nil, nil end
-    if not currenttarget then
+    if not currenttarget or not currenttarget.Parent then
+        currenttarget = nil
         if cfg['targeting']['mode'] == 'Automatic' then
             currenttarget = findtarget(cfg['silent aimbot']['fov'], cfg['silent aimbot']['distance check'], false)
         end
         if not currenttarget then return nil, nil end
     end
 
-    local char = currenttarget.Parent
+    local targetpart = currenttarget
+    local char = targetpart.Parent
     if not char then return nil, nil end
 
     local player = players:GetPlayerFromCharacter(char)
     if not player then return nil, nil end
 
     if playerknocked(player) then return nil, nil end
-    if not cansee(currenttarget) then return nil, nil end
-    if not withindistance(currenttarget, cfg['silent aimbot']['distance check']) then return nil, nil end
+    if not cansee(targetpart) then return nil, nil end
+    if not withindistance(targetpart, cfg['silent aimbot']['distance check']) then return nil, nil end
 
-    if cfg['silent aimbot']['fov']['enabled'] and not mouseinfovconfig(cfg['silent aimbot']['fov'], currenttarget) then
+    if cfg['silent aimbot']['fov']['enabled'] and not mouseinfovconfig(cfg['silent aimbot']['fov'], targetpart) then
         return nil, nil
     end
 
-    return predictedpos(currenttarget, cfg['silent aimbot']), currenttarget
+    local position = predictedpos(targetpart, cfg['silent aimbot'])
+    if not position then return nil, nil end
+    return position, targetpart
 end
 
--- Namecall hook: intercepts FireServer on MainEvent for aim and shot commands
-local function routeaim(remote, ...)
-    if remote ~= MainEvent or not MainEvent then return nil end
-
+local function routeaimpacket(remote, ...)
     local command = select(1, ...)
-    if type(command) ~= "string" then return nil end
-
-    local ismouseupdate = aimcommands[command]
     local isshot = shotcommands[command]
-    if not ismouseupdate and not isshot then return nil end
+    lastaimcommand = command
 
     local lockmethod = cfg['silent aimbot']['lock method']
-    if lockmethod == 'Index' then return nil end
+    if not cfg['silent aimbot']['enabled'] or konaKilled or lockmethod == 'Index' then return nil end
 
     local position, targetpart = getsilentposition()
-    if not position then return nil end
+    if not position then
+        aimstatus = "Select a living target"
+        return nil
+    end
 
     if isshot then
         local payload = select(2, ...)
         if typeof(payload) == "Instance" and payload:IsA("BasePart")
             and typeof(select(3, ...)) == "Vector3" and typeof(select(4, ...)) == "Vector3" then
+            if not targetpart or not targetpart:IsA("BasePart") then return nil end
             local args = table.pack(...)
             args[4] = position
             args[5] = targetpart
+            aimstatus = "Redirecting weapon hit: " .. command
+            redirectedpackets = redirectedpackets + 1
+            weaponpackets = weaponpackets + 1
             return args
         end
     end
@@ -2372,12 +2575,12 @@ local function routeaim(remote, ...)
     local payload = select(2, ...)
     local kind = typeof(payload)
     local replacement
-
     if kind == "Vector3" then
         replacement = position
     elseif kind == "CFrame" then
         replacement = CFrame.new(position)
     elseif type(payload) == "table" then
+        -- Only named hit coordinates; origins, normals and spread stay untouched.
         for _, key in ipairs({"MousePos", "MousePosition", "HitPosition", "Hit", "Position"}) do
             local vtype = typeof(payload[key])
             if vtype == "Vector3" or vtype == "CFrame" then
@@ -2387,61 +2590,210 @@ local function routeaim(remote, ...)
         end
     end
 
-    if replacement == nil then return nil end
+    if replacement == nil then
+        aimstatus = "Unsupported aim payload: " .. command
+        return nil
+    end
+
+    aimstatus = "Redirecting: " .. command
+    redirectedpackets = redirectedpackets + 1
+    if isshot then weaponpackets = weaponpackets + 1 end
     return table.pack(command, replacement, select(3, ...))
 end
 
-local namecallready = false
-if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
-    local oldnamecall
-    oldnamecall = hookmetamethod(game, "__namecall", LPH_NO_VIRTUALIZE(function(self, ...)
-        if konaKilled then return oldnamecall(self, ...) end
-        if getnamecallmethod() == "FireServer" then
-            local redirected = routeaim(self, ...)
-            if redirected then return oldnamecall(self, table.unpack(redirected, 1, redirected.n)) end
-        end
-        return oldnamecall(self, ...)
-    end))
-    namecallready = true
+local aimrouting = false
+local function routeaim(remote, ...)
+    if konaKilled or aimrouting then return nil end
+    if not MainEvent then discoveraimremote() end
+    if not isaimremote(remote) then return nil end
+    recordaimpacket(...)
+
+    local command = select(1, ...)
+    if type(command) ~= "string" then return nil end
+    if not aimcommands[command] and not shotcommands[command] then return nil end
+
+    aimrouting = true
+    local result = table.pack(pcall(routeaimpacket, remote, ...))
+    aimrouting = false
+    if not result[1] then
+        aimstatus = "Router error: " .. tostring(result[2])
+        return nil
+    end
+    return result[2]
 end
 
--- Index hook: mouse.Hit fallback for 'Index' or 'Auto' when namecall unavailable
-local grm = getrawmetatable(game)
-local oldindex = grm.__index
-setreadonly(grm, false)
+-- Hook wrappers: every hook is optional and installed independently under pcall,
+-- so one unsupported executor hook cannot abort the rest of the script.
+local function wrapcclosure(callback)
+    if type(newcclosure) == "function" then
+        local ok, wrapped = pcall(newcclosure, callback)
+        if ok and type(wrapped) == "function" then return wrapped end
+    end
+    return callback
+end
 
+local namecallhookfn = nil
+local namecallprevious = nil
+local function installnamecall()
+    if type(getnamecallmethod) ~= "function" then return false end
+    local previous
+    local callback = wrapcclosure(LPH_NO_VIRTUALIZE(function(self, ...)
+        if konaKilled then return previous(self, ...) end
+        if getnamecallmethod() == "FireServer" then
+            local redirected = routeaim(self, ...)
+            if redirected then return previous(self, table.unpack(redirected, 1, redirected.n)) end
+        end
+        return previous(self, ...)
+    end))
+    if type(hookmetamethod) == "function" then
+        previous = hookmetamethod(game, "__namecall", callback)
+    elseif type(getrawmetatable) == "function" and type(setreadonly) == "function" then
+        local metatable = getrawmetatable(game)
+        previous = metatable.__namecall
+        setreadonly(metatable, false)
+        metatable.__namecall = callback
+        setreadonly(metatable, true)
+    else
+        return false
+    end
+    if type(previous) ~= "function" then return false end
+    namecallprevious = previous
+    namecallhookfn = callback
+    return true
+end
+local namecallok, namecallresult = pcall(installnamecall)
+namecallready = namecallok and namecallresult == true
+if not namecallready then
+    warn("[Kona] __namecall hook unavailable in this executor")
+end
+
+local directhookfn = nil
+local directprevious = nil
+local directtarget = nil
+local function installdirectfire()
+    if type(hookfunction) ~= "function" then return false end
+    local probe = Instance.new("RemoteEvent")
+    local fire = probe.FireServer
+    probe:Destroy()
+    if type(fire) ~= "function" then return false end
+    local previous
+    local callback = wrapcclosure(LPH_NO_VIRTUALIZE(function(self, ...)
+        if konaKilled then return previous(self, ...) end
+        local redirected = routeaim(self, ...)
+        if redirected then return previous(self, table.unpack(redirected, 1, redirected.n)) end
+        return previous(self, ...)
+    end))
+    previous = hookfunction(fire, callback)
+    if type(previous) ~= "function" then return false end
+    directprevious = previous
+    directhookfn = callback
+    directtarget = fire
+    return true
+end
+local directok, directresult = pcall(installdirectfire)
+directready = directok and directresult == true
+if not directready then
+    warn("[Kona] direct FireServer hook unavailable in this executor")
+end
+
+-- Index hook: scoped fallback for Index mode (and Auto when no packet hook exists).
+-- Only scripts inside the equipped weapon tool can see redirected
+-- mouse.Hit / mouse.Target / mouse.UnitRay, so shop and UI code keeps the real mouse.
 local indexguard = false
-grm.__index = LPH_NO_VIRTUALIZE(function(self, key)
-    if konaKilled or indexguard then return oldindex(self, key) end
-    if self == mouse and cfg['silent aimbot']['enabled'] then
-        if key == "Hit" or key == "Target" then
-            local lockmethod = cfg['silent aimbot']['lock method']
-            if lockmethod == 'Namecall' then return oldindex(self, key) end
+local indexhookfn = nil
+local indexprevious = nil
+local grm = nil
+local rawindexinstalled = false
 
-            if cfg['targeting']['mode'] == 'Automatic' then
-                silentaimactive = true
-            end
+local function isweaponcaller(caller)
+    local character = localplayer.Character
+    local tool = character and character:FindFirstChildOfClass("Tool")
+    if not caller or not tool or not tool:FindFirstChild("Handle") then return false end
+    return caller:IsDescendantOf(tool)
+end
 
-            indexguard = true
-            local position, targetpart = getsilentposition()
-            indexguard = false
-            if position then
-                if key == "Target" and targetpart then
-                    return targetpart
+local function canredirectmouse(caller)
+    if konaKilled or not cfg['silent aimbot']['enabled'] then return false end
+    local lockmethod = cfg['silent aimbot']['lock method']
+    if lockmethod == 'Index' then
+        -- explicit Index mode
+    elseif lockmethod == 'Auto' and not namecallready and not directready then
+        -- Auto only falls back to Index when no packet hook is available
+    else
+        return false
+    end
+    if type(getcallingscript) ~= "function" then return false end
+    return isweaponcaller(caller)
+end
+
+local function indexcallback(self, key)
+    if not indexprevious then return nil end
+    if konaKilled or indexguard or self ~= mouse then return indexprevious(self, key) end
+    if key ~= "Hit" and key ~= "Target" and key ~= "UnitRay" then return indexprevious(self, key) end
+    if not canredirectmouse(getcallingscript()) then return indexprevious(self, key) end
+
+    indexguard = true
+    local ok, position, targetpart = pcall(getsilentposition)
+    indexguard = false
+    if ok and position then
+        if key == "Hit" then
+            return CFrame.new(position)
+        elseif key == "Target" then
+            if targetpart then return targetpart end
+        elseif key == "UnitRay" and Ray and Ray.new then
+            local cam = workspace.CurrentCamera or camera
+            local origin = cam and cam.CFrame.Position
+            if origin then
+                local direction = position - origin
+                if direction.Magnitude > 0 then
+                    return Ray.new(origin, direction.Unit)
                 end
-                return CFrame.new(position)
             end
         end
     end
-    return oldindex(self, key)
-end)
+    return indexprevious(self, key)
+end
 
-local oldrandom
-oldrandom = hookfunction(math.random, LPH_NO_VIRTUALIZE(function(...)
-    if konaKilled then return oldrandom(...) end
+local function installindex()
+    local callback = wrapcclosure(LPH_NO_VIRTUALIZE(indexcallback))
+    if type(hookmetamethod) == "function" then
+        local ok, previous = pcall(hookmetamethod, game, "__index", callback)
+        if ok and type(previous) == "function" then
+            indexprevious = previous
+            indexhookfn = callback
+            return true
+        end
+    end
+    if type(getrawmetatable) == "function" and type(setreadonly) == "function" then
+        local metatable = getrawmetatable(game)
+        local previous = metatable and metatable.__index
+        if type(previous) ~= "function" then return false end
+        setreadonly(metatable, false)
+        metatable.__index = callback
+        setreadonly(metatable, true)
+        grm = metatable
+        rawindexinstalled = true
+        indexprevious = previous
+        indexhookfn = callback
+        return true
+    end
+    return false
+end
+local indexok, indexresult = pcall(installindex)
+indexready = indexok and indexresult == true
+if not indexready then
+    warn("[Kona] __index hook unavailable in this executor")
+end
+
+-- Spread modifier hook
+local randomorigin = math.random
+local oldrandom = nil
+local randomhookfn = LPH_NO_VIRTUALIZE(function(...)
+    if konaKilled or not oldrandom then return randomorigin(...) end
     local args = {...}
+    local count = select("#", ...)
 
-    if (#args == 2 or #args == 0) and ((#args == 0) or (args[1] == -0.05 and args[2] == 0.05) or (args[1] == -0.1 and args[2] == 0.1) or (args[1] == -0.05 and args[2] == 0.05)) then
+    if (count == 0 or count == 2) and (count == 0 or (args[1] == -0.05 and args[2] == 0.05) or (args[1] == -0.1 and args[2] == 0.1)) then
         if cfg['spread modifications']['enabled'] then
             if cfg['spread modifications']['specific weapons']['enabled'] then
                 local tool = localplayer.Character and localplayer.Character:FindFirstChildOfClass("Tool")
@@ -2467,7 +2819,42 @@ oldrandom = hookfunction(math.random, LPH_NO_VIRTUALIZE(function(...)
     end
 
     return oldrandom(...)
-end))
+end)
+local randomok, randomresult = pcall(hookfunction, math.random, randomhookfn)
+if randomok and type(randomresult) == "function" then
+    oldrandom = randomresult
+else
+    randomhookfn = nil
+    warn("[Kona] spread hook unavailable in this executor")
+end
+
+local function restorehooks()
+    if type(restorefunction) == "function" then
+        if directhookfn then pcall(restorefunction, directhookfn) end
+        if directtarget then pcall(restorefunction, directtarget) end
+        if randomhookfn then pcall(restorefunction, randomhookfn) end
+        pcall(restorefunction, math.random)
+    end
+    if type(getrawmetatable) == "function" and type(setreadonly) == "function" then
+        pcall(function()
+            local metatable = grm or getrawmetatable(game)
+            if not metatable then return end
+            local writable = false
+            if indexhookfn and metatable.__index == indexhookfn and indexprevious then
+                setreadonly(metatable, false)
+                writable = true
+                metatable.__index = indexprevious
+            end
+            if namecallhookfn and metatable.__namecall == namecallhookfn and namecallprevious then
+                if not writable then setreadonly(metatable, false); writable = true end
+                metatable.__namecall = namecallprevious
+            end
+            if writable or rawindexinstalled then
+                setreadonly(metatable, true)
+            end
+        end)
+    end
+end
 
 local function addesp(player)
     if player == localplayer then return end
@@ -2587,6 +2974,11 @@ uis.InputBegan:Connect(function(input, processed)
         superjumpenabled = false
         speedenabled = false
         currenttarget = nil
+        aimstatus = "Disabled (panic)"
+        pcall(restorehooks)
+        if KonaEnv.aimStatusLabel then
+            KonaEnv.aimStatusLabel.Text = "Panic: hooks disabled"
+        end
 
         local pg = localplayer:FindFirstChild("PlayerGui")
         if pg then
@@ -2602,9 +2994,11 @@ uis.InputBegan:Connect(function(input, processed)
             end
         end
         if targetline then targetline:Remove() end
-        for _, data in pairs(espdata) do
-            if data.text then data.text:Remove() end
-            if data.line then data.line:Remove() end
+        if type(espdata) == "table" then
+            for _, data in pairs(espdata) do
+                if data.text then data.text:Remove() end
+                if data.line then data.line:Remove() end
+            end
         end
         for userid, esp in pairs(esplabels) do
             if esp.nametag then esp.nametag:Remove() end
@@ -2622,7 +3016,7 @@ uis.InputBegan:Connect(function(input, processed)
         cfg['trigger bot']['enabled'] = false
         cfg['esp']['enabled'] = false
         cfg['super jump']['enabled'] = false
-        cfg['speed']['enabled'] = false
+        cfg['speed modifications']['enabled'] = false
         cfg['spiderman']['enabled'] = false
         cfg['headless']['enabled'] = false
         cfg['spread modifications']['enabled'] = false
@@ -2796,6 +3190,14 @@ end)
 
 runservice.RenderStepped:Connect(LPH_NO_VIRTUALIZE(function(dt)
     if konaKilled then return end
+    aimframe = aimframe + 1
+    if KonaEnv.aimStatusLabel then
+        local now = tick()
+        if now - (KonaEnv._lastAimStatusUpdate or 0) >= 0.25 then
+            KonaEnv._lastAimStatusUpdate = now
+            KonaEnv.aimStatusLabel.Text = getaimshortstatus()
+        end
+    end
     if cfg['targeting']['mode'] == 'Automatic' then
         local now = tick()
         if now - lasttargetscan >= scanrate then
